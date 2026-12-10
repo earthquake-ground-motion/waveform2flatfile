@@ -221,3 +221,12 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# waveform2flatfile run outputs (databases, logs, merged YAML, flatfiles)
+wv2ff_run/
+examples/*/run/
+examples/*/run_trial/
+*.sqlite
+
+# macOS Finder metadata
+.DS_Store

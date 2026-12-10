@@ -1,0 +1,86 @@
+[project]
+name = "waveform2flatfile"
+version = "0.1.0.dev0"
+description = "Download or ingest seismic waveforms, compute ground motion intensity measures and write a parametric flatfile"
+readme = "README.md"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering :: Physics",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+]
+# `tomllib` is in the standard library from Python 3.11, so it is not listed here.
+dependencies = [
+    "stream2segment",
+    "obspy>=1.4",
+    "requests>=2.31",
+    "pyyaml>=6.0",
+    "numpy>=1.26",
+    "scipy>=1.11",
+    "pandas>=2.1",
+    "matplotlib>=3.8",
+    "numba>=0.59",
+    "click>=8.1",
+    "pykooh",
+]
+
+[project.optional-dependencies]
+# Only needed for a Postgres database (SQLite needs nothing extra)
+postgres = ["psycopg2-binary>=2.9"]
+
+[project.scripts]
+wv2ff = "waveform2flatfile.cli:cli"
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "pytest-cov>=5",
+    "ruff>=0.6",
+    "pdoc>=14",
+]
+explore = [
+    "geopandas>=0.14",
+    "jupyter>=1.0",
+    "contextily>=1.5",
+]
+
+[tool.uv]
+default-groups = ["dev"]
+# stream2segment declares `psycopg2`, which must be compiled against libpq
+# (pg_config) and fails on a clean machine. stream2segment never imports it
+# directly (SQLAlchemy only needs it for Postgres URLs), so it is dropped here;
+# install the `postgres` extra to get the prebuilt psycopg2-binary instead.
+override-dependencies = ["psycopg2; sys_platform == 'never'"]
+
+[tool.uv.sources]
+# Tracks the stream2segment `dev2` branch until it is merged upstream; then
+# switch to the released package. uv.lock records the dev2 commit last
+# resolved; `uv lock --upgrade-package stream2segment` moves it to the
+# current head of dev2.
+# For local development against your own clone, replace with:
+#   stream2segment = { path = "../stream2segment", editable = true }
+stream2segment = { git = "https://github.com/rizac/stream2segment", branch = "dev2" }
+
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/waveform2flatfile"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 99
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B"]

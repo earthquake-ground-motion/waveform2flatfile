@@ -1,0 +1,105 @@
+# waveform2flatfile run configuration
+#
+# Relative paths are resolved against the directory containing this file.
+# Create a fresh copy with:  wv2ff init <directory>
+
+[run]
+# Working directory for the database, merged stream2segment YAML and logs
+workdir = "./wv2ff_run"
+# stream2segment database (SQLite file or Postgres URL)
+db = "sqlite:///./wv2ff_run/wv2ff.sqlite"
+
+# ---------------------------------------------------------------------------
+# Data sources. Each [[sources]] entry is run in order and fills the database.
+# `type` selects a registered source: "fdsn" or "local_mseed".
+# ---------------------------------------------------------------------------
+
+[[sources]]
+type = "fdsn"
+name = "public"
+# Optional: your own stream2segment download.yaml to use as template.
+# If omitted, the template shipped with stream2segment is used.
+# template = "./my_download_template.yaml"
+
+# Every key in this table overwrites the same key in the stream2segment
+# download YAML (see `s2s init` for the full, documented list).
+[sources.download]
+starttime = 2024-01-01T00:00:00
+endtime = 2024-12-31T23:59:59
+events_url = "https://seismicportal.eu/fdsnws/event/1/query"
+minlatitude = 47.0
+maxlatitude = 57.0
+minlongitude = 4.0
+maxlongitude = 17.0
+minmagnitude = 3.0
+channel = ["HH?", "BH?", "EH?", "HN?", "HL?", "HG?"]
+data_url = ["eida", "iris"]
+min_sample_rate = 60
+stationxml = true
+quakeml = true
+# minutes relative to the P arrival
+time_window = [-1.0, 3.0]
+
+[sources.download.search_radius]
+minmag = 3
+maxmag = 7
+minmag_radius = 1
+maxmag_radius = 3
+
+# [[sources]]
+# type = "local_mseed"
+# name = "private_network"
+# folder = "./private_records"
+# stationxml = "./private_records/stations.xml"
+# events = "./private_records/events.xml"
+
+# ---------------------------------------------------------------------------
+# Record processing
+# ---------------------------------------------------------------------------
+[processing]
+# Channels accepted for processing (band + instrument codes): strong-motion
+# accelerometers, broadband and short-period velocity sensors (differentiated
+# to acceleration)
+instruments = ["HN", "HL", "HG", "HH", "BH", "EH"]
+snr_threshold = 3.0
+filter_corners = 2
+acausal = true
+multi_process = false
+
+# ---------------------------------------------------------------------------
+# Intensity measures. Grids define the flatfile spectral columns.
+# Every key is optional; unset keys take the built-in defaults.
+# ---------------------------------------------------------------------------
+[intensity_measures]
+# Response spectrum damping (fraction of critical)
+damping = 0.05
+# Fourier spectra frequencies (Hz): explicit list, or a grid table such as
+# { min = 0.1, max = 100.0, num = 301, spacing = "log" }.
+# Default: the 301 frequencies of Bayless & Abrahamson (2019), 0.1-100 Hz.
+# fas_frequencies = [0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0]
+# Response spectral periods (s), same forms as above.
+# Default: the 105 ESM periods, 0.01-10 s.
+# sd_periods = [0.01, 0.1, 0.2, 0.5, 1.0, 2.0, 5.0, 10.0]
+# Konno-Ohmachi smoothing of the Fourier spectra (applied when computing the
+# spectra, not during processing). Default: no smoothing.
+# bandwidth = 40.0
+# normalize = true
+# simplified = false
+# Percentile over rotation angles for PGA, PGV and Sd (50 = RotD50)
+sdrot_percentile = 50.0
+
+# ---------------------------------------------------------------------------
+# Flatfile output
+# ---------------------------------------------------------------------------
+[flatfile]
+path = "./wv2ff_run/flatfile.csv"
+# Output format: only "csv" is supported
+format = "csv"
+# Add processing/quality columns (corner frequencies, flags)
+include_quality_columns = true
+# Station Vs30. By default the ESM master station list is downloaded at each
+# run (a copy is saved in the run directory). To use your own file instead,
+# give either the ESM list format or a CSV with the columns network, station,
+# vs30 (m/s) and vs30_measured (true/false), and optionally vs30_source,
+# station_latitude and station_longitude. Stations not in the list get NaN.
+# vs30_table = "./station_vs30.csv"

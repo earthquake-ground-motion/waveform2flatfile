@@ -1,0 +1,544 @@
+"""Typed representation of a waveform2flatfile TOML configuration.
+
+Each TOML table maps to one dataclass. Validation that only needs the values
+themselves lives here (in `__post_init__`); anything that needs the file
+system (path resolution) lives in `waveform2flatfile.config.loader`.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+
+class ConfigError(ValueError):
+    """Raised when a configuration value is missing or invalid."""
+
+
+@dataclass(frozen=True, slots=True)
+class Grid:
+    """A frequency or period grid, given explicitly or as min/max/num/spacing."""
+
+    values: tuple[float, ...]
+
+    @classmethod
+    def from_toml(cls, value: Any, name: str) -> Grid:
+        if isinstance(value, (list, tuple)):
+            vals = np.asarray(value, dtype=float)
+        elif isinstance(value, dict):
+            try:
+                vmin, vmax, num = float(value["min"]), float(value["max"]), int(value["num"])
+            except KeyError as exc:
+                raise ConfigError(f"{name}: missing key {exc} (need min, max, num)") from None
+            spacing = value.get("spacing", "log")
+            if spacing == "log":
+                if vmin <= 0:
+                    raise ConfigError(f"{name}: min must be > 0 for log spacing")
+                vals = np.geomspace(vmin, vmax, num)
+            elif spacing == "linear":
+                vals = np.linspace(vmin, vmax, num)
+            else:
+                raise ConfigError(f"{name}: spacing must be 'log' or 'linear', got {spacing!r}")
+        else:
+            raise ConfigError(f"{name}: expected a list or a {{min, max, num}} table")
+        if vals.size == 0 or np.any(vals <= 0) or np.any(np.diff(vals) <= 0):
+            raise ConfigError(f"{name}: values must be positive and strictly increasing")
+        return cls(tuple(float(v) for v in vals))
+
+    def __len__(self) -> int:
+        return len(self.values)
+
+
+@dataclass(frozen=True, slots=True)
+class RunConfig:
+    workdir: Path
+    db: str
+
+
+@dataclass(frozen=True, slots=True)
+class SourceConfig:
+    """One `[[sources]]` entry. `options` holds every key except `type` and `name`."""
+
+    type: str
+    name: str
+    options: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
+class ProcessingConfig:
+    instruments: tuple[str, ...] = ("HN", "HL", "HG", "HH", "BH", "EH")
+    snr_threshold: float = 3.0
+    filter_corners: int = 2
+    acausal: bool = True
+    multi_process: bool | int = False
+
+
+# Default grids, used when `[intensity_measures]` does not set them.
+# Default frequency set based on Bayless & Abrahamson (2019)
+DEFAULT_FAS_FREQUENCIES = [
+    0.100000,
+    0.102329,
+    0.104713,
+    0.107152,
+    0.109648,
+    0.112202,
+    0.114815,
+    0.117490,
+    0.120226,
+    0.123027,
+    0.125893,
+    0.128825,
+    0.131826,
+    0.134896,
+    0.138038,
+    0.141254,
+    0.144544,
+    0.147911,
+    0.151356,
+    0.154882,
+    0.158489,
+    0.162181,
+    0.165959,
+    0.169824,
+    0.173780,
+    0.177828,
+    0.181970,
+    0.186209,
+    0.190546,
+    0.194984,
+    0.199526,
+    0.204174,
+    0.208930,
+    0.213796,
+    0.218776,
+    0.223872,
+    0.229087,
+    0.234423,
+    0.239883,
+    0.245471,
+    0.251189,
+    0.257040,
+    0.263027,
+    0.269153,
+    0.275423,
+    0.281838,
+    0.288403,
+    0.295121,
+    0.301995,
+    0.309030,
+    0.316228,
+    0.323594,
+    0.331131,
+    0.338844,
+    0.346737,
+    0.354813,
+    0.363078,
+    0.371535,
+    0.380189,
+    0.389045,
+    0.398107,
+    0.407380,
+    0.416869,
+    0.426580,
+    0.436516,
+    0.446684,
+    0.457088,
+    0.467735,
+    0.478630,
+    0.489779,
+    0.501187,
+    0.512861,
+    0.524807,
+    0.537032,
+    0.549541,
+    0.562341,
+    0.575440,
+    0.588844,
+    0.602560,
+    0.616595,
+    0.630957,
+    0.645654,
+    0.660693,
+    0.676083,
+    0.691831,
+    0.707946,
+    0.724436,
+    0.741310,
+    0.758578,
+    0.776247,
+    0.794328,
+    0.812830,
+    0.831764,
+    0.851138,
+    0.870964,
+    0.891251,
+    0.912011,
+    0.933254,
+    0.954992,
+    0.977237,
+    1.000000,
+    1.023293,
+    1.047129,
+    1.071519,
+    1.096478,
+    1.122018,
+    1.148153,
+    1.174897,
+    1.202264,
+    1.230269,
+    1.258926,
+    1.288250,
+    1.318257,
+    1.348963,
+    1.380384,
+    1.412537,
+    1.445440,
+    1.479108,
+    1.513561,
+    1.548816,
+    1.584893,
+    1.621810,
+    1.659587,
+    1.698244,
+    1.737801,
+    1.778279,
+    1.819701,
+    1.862087,
+    1.905461,
+    1.949844,
+    1.995262,
+    2.041738,
+    2.089296,
+    2.137962,
+    2.187761,
+    2.238721,
+    2.290868,
+    2.344229,
+    2.398833,
+    2.454709,
+    2.511886,
+    2.570396,
+    2.630268,
+    2.691535,
+    2.754228,
+    2.818383,
+    2.884031,
+    2.951209,
+    3.019952,
+    3.090296,
+    3.162278,
+    3.235937,
+    3.311311,
+    3.388441,
+    3.467368,
+    3.548134,
+    3.630780,
+    3.715352,
+    3.801893,
+    3.890451,
+    3.981071,
+    4.073803,
+    4.168694,
+    4.265795,
+    4.365158,
+    4.466835,
+    4.570881,
+    4.677351,
+    4.786300,
+    4.897787,
+    5.011872,
+    5.128613,
+    5.248074,
+    5.370318,
+    5.495409,
+    5.623413,
+    5.754399,
+    5.888436,
+    6.025596,
+    6.165949,
+    6.309573,
+    6.456542,
+    6.606934,
+    6.760828,
+    6.918308,
+    7.079456,
+    7.244360,
+    7.413103,
+    7.585776,
+    7.762471,
+    7.943282,
+    8.128304,
+    8.317636,
+    8.511379,
+    8.709635,
+    8.912507,
+    9.120107,
+    9.332541,
+    9.549923,
+    9.772372,
+    10.000000,
+    10.232930,
+    10.471284,
+    10.715192,
+    10.964780,
+    11.220183,
+    11.481534,
+    11.748973,
+    12.022642,
+    12.302684,
+    12.589251,
+    12.882492,
+    13.182563,
+    13.489624,
+    13.803840,
+    14.125370,
+    14.454392,
+    14.791080,
+    15.135614,
+    15.488170,
+    15.848933,
+    16.218101,
+    16.595870,
+    16.982440,
+    17.378010,
+    17.782793,
+    18.197010,
+    18.620870,
+    19.054610,
+    19.498443,
+    19.952621,
+    20.417380,
+    20.892960,
+    21.379620,
+    21.877611,
+    22.387210,
+    22.908672,
+    23.442283,
+    23.988321,
+    24.547080,
+    25.118860,
+    25.703950,
+    26.302670,
+    26.915340,
+    27.542291,
+    28.183832,
+    28.840320,
+    29.512094,
+    30.199520,
+    30.902954,
+    31.622780,
+    32.359363,
+    33.113110,
+    33.884414,
+    34.673683,
+    35.481334,
+    36.307800,
+    37.153514,
+    38.018932,
+    38.904510,
+    39.810710,
+    40.738020,
+    41.686930,
+    42.657940,
+    43.651570,
+    44.668342,
+    45.708810,
+    46.773500,
+    47.862991,
+    48.977890,
+    50.118730,
+    51.286144,
+    52.480751,
+    53.703182,
+    54.954090,
+    56.234130,
+    57.543991,
+    58.884361,
+    60.255954,
+    61.659500,
+    63.095730,
+    64.565414,
+    66.069330,
+    67.608283,
+    69.183082,
+    70.794560,
+    72.443572,
+    74.131004,
+    75.857734,
+    77.624690,
+    79.432792,
+    81.283030,
+    83.176350,
+    85.113770,
+    87.096321,
+    89.125100,
+    91.201100,
+    93.325440,
+    95.499260,
+    97.723724,
+    100.0,
+]  # Hz
+
+# Default period set corresponds to the ESM set
+DEFAULT_SD_PERIODS = [
+    0.01,
+    0.02,
+    0.022,
+    0.025,
+    0.029,
+    0.03,
+    0.032,
+    0.035,
+    0.036,
+    0.04,
+    0.042,
+    0.044,
+    0.045,
+    0.046,
+    0.048,
+    0.05,
+    0.055,
+    0.06,
+    0.065,
+    0.067,
+    0.07,
+    0.075,
+    0.08,
+    0.085,
+    0.09,
+    0.095,
+    0.1,
+    0.11,
+    0.12,
+    0.13,
+    0.133,
+    0.14,
+    0.15,
+    0.16,
+    0.17,
+    0.18,
+    0.19,
+    0.2,
+    0.22,
+    0.24,
+    0.25,
+    0.26,
+    0.28,
+    0.29,
+    0.3,
+    0.32,
+    0.34,
+    0.35,
+    0.36,
+    0.38,
+    0.4,
+    0.42,
+    0.44,
+    0.45,
+    0.46,
+    0.48,
+    0.5,
+    0.55,
+    0.6,
+    0.65,
+    0.667,
+    0.7,
+    0.75,
+    0.8,
+    0.85,
+    0.9,
+    0.95,
+    1.0,
+    1.1,
+    1.2,
+    1.3,
+    1.4,
+    1.5,
+    1.6,
+    1.7,
+    1.8,
+    1.9,
+    2.0,
+    2.2,
+    2.4,
+    2.5,
+    2.6,
+    2.8,
+    3.0,
+    3.2,
+    3.4,
+    3.5,
+    3.6,
+    3.8,
+    4.0,
+    4.2,
+    4.4,
+    4.6,
+    4.8,
+    5.0,
+    5.5,
+    6.0,
+    6.5,
+    7.0,
+    7.5,
+    8.0,
+    8.5,
+    9.0,
+    9.5,
+    10.0,
+]  # s
+
+
+@dataclass(frozen=True, slots=True)
+class IntensityMeasureConfig:
+    fas_frequencies: Grid = field(
+        default_factory=lambda: Grid.from_toml(DEFAULT_FAS_FREQUENCIES, "fas_frequencies")
+    )
+    sd_periods: Grid = field(
+        default_factory=lambda: Grid.from_toml(DEFAULT_SD_PERIODS, "sd_periods")
+    )
+    damping: float = 0.05
+    bandwidth: float | None = None
+    """Konno-Ohmachi smoothing bandwidth for the Fourier spectra; None: no smoothing."""
+    normalize: bool = True
+    """Normalise the Konno-Ohmachi window."""
+    simplified: bool = False
+    """Use the simplified (truncated) Konno-Ohmachi window."""
+    sdrot_percentile: float = 50.0
+    """Percentile over rotation angles for the RotDpp measures (50 = RotD50)."""
+
+    def __post_init__(self) -> None:
+        if not 0 < self.damping < 1:
+            raise ConfigError("intensity_measures.damping must be between 0 and 1")
+        if self.bandwidth is not None and self.bandwidth <= 0.0:
+            raise ConfigError("intensity_measures.bandwidth must be positive")
+        if not 0 <= self.sdrot_percentile <= 100:
+            raise ConfigError("intensity_measures.sdrot_percentile must be between 0 and 100")
+
+
+@dataclass(frozen=True, slots=True)
+class FlatfileConfig:
+    path: Path
+    format: str = "csv"
+    include_quality_columns: bool = True
+    vs30_table: Path | None = None
+    """User Vs30 file; None downloads the ESM station list at each run."""
+
+    def __post_init__(self) -> None:
+        if self.format != "csv":
+            raise ConfigError("flatfile.format must be 'csv' (the only format supported)")
+
+
+@dataclass(frozen=True, slots=True)
+class Config:
+    """The whole configuration of one waveform2flatfile run."""
+
+    source_file: Path | None
+    run: RunConfig
+    sources: tuple[SourceConfig, ...]
+    processing: ProcessingConfig
+    intensity_measures: IntensityMeasureConfig
+    flatfile: FlatfileConfig

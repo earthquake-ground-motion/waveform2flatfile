@@ -1,0 +1,35 @@
+# TRIAL run for test case 1 (Vendenheim): three months around the
+# 4 Dec 2020 Vendenheim earthquake, to check the pipeline before the full
+# 2000 to 2026 download.
+# Stations within 100 km of the site, and every earthquake of
+# M >= 1.5 (any scale) within 150 km of any of those stations.
+#
+#   uv run wv2ff validate examples/vendenheim/config_trial.toml
+#   uv run wv2ff run examples/vendenheim/config_trial.toml
+
+[run]
+workdir = "./run_trial"
+db = "sqlite:///./run_trial/vendenheim.sqlite"
+
+[[sources]]
+type = "fdsn_site"
+name = "vendenheim"
+latitude = 48.669
+longitude = 7.797
+station_radius_km = 100
+event_radius_km = 150
+starttime = 2020-11-01T00:00:00
+endtime = 2021-01-31T23:59:59
+minmagnitude = 1.5
+data_url = ["eida", "iris"]
+events_url = "https://seismicportal.eu/fdsnws/event/1/query"
+
+[sources.download]
+stationxml = true
+quakeml = true
+# minutes relative to the P arrival
+time_window = [-1.0, 3.0]
+min_sample_rate = 60
+
+[flatfile]
+path = "./run_trial/vendenheim_flatfile.csv"
