@@ -2,43 +2,13 @@
 
 The records are already processed (filtered acceleration), so they skip the
 stream2segment database and the processing chain: each one is read, checked
-and passed straight to the intensity measures.
+and passed straight to the intensity measures (`LocalMseedSource.rows`).
 
-The CSV (`records` option) has the flatfile metadata columns, one row per
-record, plus `processed_waveform`: the path of the record's miniSEED file,
-relative to the CSV's folder. A flatfile written by `wv2ff run` with
-`[flatfile] processed_waveforms_dir` set is such a CSV, so records can be
-exported and ingested again ("roundtrip").
-
-Columns:
-
-* required: `event_id`, `event_time`, `event_longitude`, `event_latitude`,
-  `hypocentral_depth`, `preferred_magnitude`, `network`, `station`,
-  `location`, `channel` (band + instrument code, e.g. "HN"),
-  `station_longitude`, `station_latitude`, `processed_waveform`;
-* optional: every other flatfile metadata column. `wfid` and `site_id` are
-  built from the identifiers when missing, `repi` and `rhypo` computed from
-  the coordinates when blank, and `vs30`, `vs30_source`, `vs30_measured`
-  taken from the Vs30 table (`[flatfile] vs30_table` or the ESM list) when
-  blank. The quality columns (corner frequencies, usable band) are copied
-  when present; a blank `usable_fmin` / `usable_fmax` is filled from the
-  horizontal corners (`lowcut_EW`, `lowcut_NS`, `highcut_EW`, `highcut_NS`)
-  when those are given.
-
-Each miniSEED file must hold the N and E components (Z optional) of one
-record, as acceleration in `units` (default cm/s^2, as exported), with
-equal sampling rate, start time and length. Records that are not are
-skipped and logged.
-
-TOML:
-
-```toml
-[[sources]]
-type = "local_mseed"
-name = "private_network"
-records = "./private_records/records.csv"
-# units = "cm/s^2"   # or "m/s^2"
-```
+The records CSV has the flatfile metadata columns (`REQUIRED_COLUMNS` at
+least) plus `processed_waveform`, the path of each record's miniSEED file
+relative to the CSV. Blank `wfid`, `site_id`, distances, Vs30 and usable band
+are filled in (`metadata_row`, `fill_usable_band`). The Processed miniSEED
+records page of the user guide describes the format in full.
 """
 
 from __future__ import annotations
@@ -86,6 +56,7 @@ REQUIRED_COLUMNS: tuple[str, ...] = (
     "station_latitude",
     WAVEFORM_PATH_COLUMN,
 )
+"""Columns the records CSV must have."""
 
 _TEXT_COLUMNS = (
     "wfid",
@@ -106,7 +77,11 @@ _UNITS = ("cm/s^2", "m/s^2")
 
 
 def read_records_table(path: str | Path) -> pd.DataFrame:
-    """Read the records CSV; identifiers stay text ("00" stays "00")."""
+    """Read the records CSV; identifiers stay text ("00" stays "00").
+
+    Blank numeric cells become NaN. Raises `ConfigError` if a required column
+    (`REQUIRED_COLUMNS`) is missing.
+    """
     path = Path(path)
     table = pd.read_csv(
         path, dtype={c: str for c in _TEXT_COLUMNS}, keep_default_na=False, na_values={}
@@ -160,7 +135,17 @@ def fill_usable_band(row: dict[str, Any]) -> None:
 def metadata_row(
     rec: dict[str, Any], vs30: dict[str, dict[str, Any]] | None = None
 ) -> dict[str, Any]:
-    """Flatfile metadata of one CSV row, with the derivable blanks filled in."""
+    """Flatfile metadata of one CSV row, with the derivable blanks filled in.
+
+    Parameters:
+
+    - `rec`: one row of `read_records_table`, as a dict.
+    - `vs30`: "NET.STA" -> {"vs30", "vs30_source", "vs30_measured"}, used
+      when the row has no Vs30.
+
+    Returns a dict with every column of
+    `waveform2flatfile.flatfile.columns.METADATA_COLUMNS`.
+    """
     from waveform2flatfile.flatfile.row import make_site_id, make_wfid
 
     row = {c: rec.get(c, math.nan) for c in METADATA_COLUMNS}
@@ -194,6 +179,13 @@ def metadata_row(
 
 @SOURCES.register("local_mseed")
 class LocalMseedSource:
+    """`[[sources]] type = "local_mseed"`: processed records from a records CSV.
+
+    Options: `records` (required, the CSV) and `units` ("cm/s^2" or "m/s^2").
+    `waveform2flatfile.pipeline.process` calls `rows` and writes them to the
+    flatfile with the other sources' rows.
+    """
+
     uses_database = False
     """Records go straight to the flatfile, not through stream2segment."""
 

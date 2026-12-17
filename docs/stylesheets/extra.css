@@ -1,0 +1,64 @@
+/* waveform2flatfile additions to the MkDocs theme */
+
+.navbar-brand .brand-icon {
+  height: 1.6em;
+  margin-right: 0.5em;
+  vertical-align: middle;
+}
+
+/* the full logo (dark background) as a rounded card */
+img.logo {
+  display: block;
+  margin: 0 auto 1.5em;
+  max-width: 360px;
+  border-radius: 8px;
+}
+
+/* wide tables scroll instead of overflowing the content column */
+.col-md-9 table {
+  display: block;
+  overflow-x: auto;
+}
+
+/* API reference: separate the documented objects */
+.doc-object {
+  margin-bottom: 1.5em;
+}
+.doc-heading code {
+  font-size: 1em;
+}
+
+/* mkdocstrings symbol badges: small, with the dark-scheme colours */
+:root {
+  --doc-symbol-attribute-fg-color: #ffa657;
+  --doc-symbol-function-fg-color: #d2a8ff;
+  --doc-symbol-method-fg-color: #d2a8ff;
+  --doc-symbol-class-fg-color: #79c0ff;
+  --doc-symbol-module-fg-color: #baff79;
+  --doc-symbol-attribute-bg-color: #ffa6571a;
+  --doc-symbol-function-bg-color: #d2a8ff1a;
+  --doc-symbol-method-bg-color: #d2a8ff1a;
+  --doc-symbol-class-bg-color: #79c0ff1a;
+  --doc-symbol-module-bg-color: #baff791a;
+}
+code.doc-symbol {
+  border: none;
+  font-size: 0.7em;
+  margin-right: 0.3em;
+}
+code.doc-symbol-heading {
+  font-size: 0.45em;
+  vertical-align: middle;
+}
+
+/* long names in the page contents wrap instead of overflowing */
+.bs-sidebar .nav-link {
+  font-size: 0.85em;
+  overflow-wrap: anywhere;
+}
+
+/* long code names in table cells wrap */
+.col-md-9 td code {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

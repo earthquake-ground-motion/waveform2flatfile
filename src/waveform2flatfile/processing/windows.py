@@ -36,6 +36,8 @@ MIN_WINDOW_SECONDS = 5.0
 
 @dataclass(frozen=True, slots=True)
 class Windows:
+    """Noise and signal windows of one record (absolute times)."""
+
     noise_start: UTCDateTime
     noise_end: UTCDateTime
     signal_start: UTCDateTime
@@ -43,10 +45,12 @@ class Windows:
 
     @property
     def noise_duration(self) -> float:
+        """Noise window length (s)."""
         return self.noise_end - self.noise_start
 
     @property
     def signal_duration(self) -> float:
+        """Signal window length (s)."""
         return self.signal_end - self.signal_start
 
 
@@ -103,7 +107,17 @@ WINDOW_METHODS: dict[str, Callable[..., Windows]] = {
 def snr_windows(
     stream: Stream, p_time: UTCDateTime, rhypo: float, cfg: ProcessingConfig
 ) -> Windows:
-    """Windows by the configured method, clipped to the record."""
+    """Windows by the configured method, clipped to the record.
+
+    Parameters:
+
+    - `stream`: the record, rotated to Z/N/E.
+    - `p_time`: the P arrival.
+    - `rhypo`: hypocentral distance (km), needed by the "distance" method.
+    - `cfg`: `[processing]`; `cfg.snr_window` selects the method.
+
+    Raises `RecordRejected` if a window is shorter than `MIN_WINDOW_SECONDS`.
+    """
     sub_cfg = cfg.distance_window if cfg.snr_window == "distance" else cfg.energy_window
     windows = WINDOW_METHODS[cfg.snr_window](stream, p_time, rhypo, sub_cfg)
     start = max(tr.stats.starttime for tr in stream)

@@ -15,6 +15,7 @@ import numpy as np
 from obspy import Stream
 
 PROCESSED_UNITS = "cm/s^2"
+"""Units of the exported records."""
 
 
 def processed_waveform_path(directory: str | Path, wfid: str) -> Path:

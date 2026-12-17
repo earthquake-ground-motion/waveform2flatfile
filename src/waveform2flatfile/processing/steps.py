@@ -29,7 +29,8 @@ def detrend_taper(stream: Stream, taper_fraction: float = 0.05) -> Stream:
 def remove_response(stream: Stream, inventory: Inventory, water_level: float = 100.0) -> Stream:
     """Remove the instrument response to acceleration (m/s^2), in place.
 
-    Pre-filter [0.001, 1/120, 0.8 fNyq, fNyq] Hz as in Altindal's `restitute`.
+    Pre-filter [0.001, 1/120, 0.8 fNyq, fNyq] Hz as in Altindal's `restitute`;
+    `water_level` (dB) stabilises the deconvolution.
     Raises `RecordRejected` if the response cannot be removed.
     """
     nyquist = 0.5 * stream[0].stats.sampling_rate

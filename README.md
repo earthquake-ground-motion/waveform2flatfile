@@ -1,5 +1,14 @@
+<p align="center">
+  <img src="docs/assets/logo.png" alt="waveform2flatfile" width="360"/>
+</p>
+
 # waveform2flatfile
-Python tools for downloading and processing seismic waveform data to prepare ground motion flatfiles
+<!-- --8<-- [start:docs] -->
+Python tools for downloading and processing seismic waveform data to prepare ground motion flatfiles.
+
+Documentation: <https://earthquake-ground-motion.github.io/waveform2flatfile/>
+(once the repository is public; see [Development](#development) to build it
+locally).
 
 > **Status: pre-alpha.** FDSN download (event-first and station-first), the
 > flatfile metadata columns, station Vs30, the CSV writer and the intensity
@@ -10,8 +19,9 @@ Python tools for downloading and processing seismic waveform data to prepare gro
 ## What it does
 
 1. **Collect records** into a [stream2segment](https://github.com/rizac/stream2segment)
-   database, from FDSN web services (EIDA, IRIS, ...) and/or from local folders
-   of miniSEED files (e.g. private networks).
+   database from FDSN web services (EIDA, IRIS, ...), and/or read records
+   that are already processed from local miniSEED files (e.g. private
+   networks).
 2. **Process** each 3-component station record: saturation check,
    instrument correction to acceleration, rotation to Z/N/E, and an acausal
    Butterworth bandpass whose corners are picked per component from the
@@ -34,9 +44,9 @@ uv sync --extra postgres      # only if you use a Postgres database
 ```
 
 stream2segment is installed from GitHub, following its `dev2` branch (see
-`[tool.uv.sources]` in `pyproject.toml`; `uv lock --upgrade-package
-stream2segment` picks up new commits). To develop against a local
-clone instead, change that entry to
+`[tool.uv.sources]` in `pyproject.toml`;
+`uv lock --upgrade-package stream2segment` picks up new commits). To develop
+against a local clone instead, change that entry to
 `stream2segment = { path = "../stream2segment", editable = true }`.
 
 stream2segment declares `psycopg2`, which has to be compiled against Postgres
@@ -124,9 +134,26 @@ src/waveform2flatfile/
 uv run pytest                 # tests
 uv run ruff check src tests   # lint
 uv run ruff format src tests  # format
-uv run pdoc waveform2flatfile -o docs/   # API documentation
 ```
+
+The documentation is built with [MkDocs](https://www.mkdocs.org) (default
+theme, dark mode) and [mkdocstrings](https://mkdocstrings.github.io):
+
+```console
+uv sync --group docs          # once: MkDocs, mkdocstrings, pymdown-extensions
+uv run mkdocs serve           # live preview at http://127.0.0.1:8000
+uv run mkdocs build --strict  # static site in site/
+```
+
+The guide pages are Markdown files in `docs/guide/`; the API reference pages
+in `docs/reference/` are generated from the docstrings. This README is the
+front page (`docs/index.md` includes it). The workflow
+`.github/workflows/docs.yml` builds the documentation on every pull request
+and publishes it to GitHub Pages from `main` once the repository is public
+(Settings > Pages > Source: GitHub Actions).
+
+<!-- --8<-- [end:docs] -->
 
 ## Licence
 
-GPL-3.0-or-later, see [LICENSE](LICENSE).
+GPL-3.0-or-later, see [LICENSE](https://github.com/earthquake-ground-motion/waveform2flatfile/blob/main/LICENSE).

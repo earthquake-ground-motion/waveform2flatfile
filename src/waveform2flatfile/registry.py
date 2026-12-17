@@ -8,6 +8,8 @@ from collections.abc import Callable, Iterator
 
 
 class Registry[T]:
+    """Objects of one kind (`kind`, e.g. "source") registered by name."""
+
     def __init__(self, kind: str) -> None:
         self.kind = kind
         self._items: dict = {}  # name -> T
@@ -24,6 +26,7 @@ class Registry[T]:
         return decorator
 
     def get(self, name: str) -> T:
+        """The object registered as `name`; `KeyError` listing the names otherwise."""
         try:
             return self._items[name]
         except KeyError:

@@ -21,9 +21,6 @@ The ESM columns are renamed to flatfile names:
 and `vs30_measured` is added: `True` when `vs30_source` begins with
 "Vs30 measured", otherwise `False`.
 
-Local pre-corrected data (no StationXML) comes with a station table that uses
-the flatfile column names; see `read_station_table`.
-
 Flatfile rows take `vs30`, `vs30_source` and `vs30_measured` from the table,
 matched on (network, station). Station coordinates from the table are used
 only when the record has none (e.g. data without StationXML). Stations not in
@@ -103,91 +100,21 @@ def fetch_esm_station_list(url: str = ESM_STATION_LIST_URL, timeout: float = 60)
 
 @dataclass(frozen=True, slots=True)
 class SiteInfo:
+    """Vs30 and coordinates of one station, as used in the flatfile."""
+
     vs30: float
+    """Vs30 (m/s); NaN if unknown."""
     vs30_source: str
+    """How the Vs30 was obtained, e.g. "Vs30 measured (MASW)"."""
     vs30_measured: bool
+    """True for a measured Vs30, False for an inferred one."""
     latitude: float
     longitude: float
     elevation: float = math.nan
 
 
-STATION_TABLE_REQUIRED: tuple[str, ...] = (
-    "network",
-    "station",
-    "station_longitude",
-    "station_latitude",
-    "vs30",
-    "vs30_measured",
-)
-STATION_TABLE_OPTIONAL: dict[str, object] = {"station_elevation": 0.0, "vs30_source": ""}
-
 _TRUE = {"true", "t", "yes", "y", "1"}
 _FALSE = {"false", "f", "no", "n", "0"}
-
-
-def read_station_table(path: Path) -> pd.DataFrame:
-    """Read the station table that accompanies local pre-corrected data.
-
-    Columns use the flatfile names. Required: `network`, `station`,
-    `station_longitude`, `station_latitude` (decimal degrees), `vs30` (m/s,
-    may be empty for unknown) and `vs30_measured` (true/false). Optional:
-    `station_elevation` (m, default 0) and `vs30_source` (default "").
-    Other columns are ignored. Raises `ValueError` on missing columns, missing
-    coordinates, unreadable values or duplicate network.station entries.
-    """
-    df = pd.read_csv(
-        path, dtype={"network": str, "station": str, "vs30_source": str}, keep_default_na=False
-    )
-    missing = [c for c in STATION_TABLE_REQUIRED if c not in df.columns]
-    if missing:
-        raise ValueError(f"station table {path} is missing column(s): {', '.join(missing)}")
-    for col, default in STATION_TABLE_OPTIONAL.items():
-        if col not in df.columns:
-            df[col] = default
-    df["vs30_source"] = df["vs30_source"].astype(str).str.strip()
-    df["station_elevation"] = df["station_elevation"].replace("", 0.0)
-    for col in ("network", "station"):
-        df[col] = df[col].astype(str).str.strip()
-        if (df[col] == "").any():
-            raise ValueError(f"station table {path}: empty '{col}' value(s)")
-
-    for col in ("station_longitude", "station_latitude", "station_elevation", "vs30"):
-        values = pd.to_numeric(df[col].replace("", math.nan), errors="coerce")
-        bad = values.isna() & (df[col].astype(str).str.strip() != "")
-        if col != "vs30":
-            bad |= values.isna()
-        if bad.any():
-            rows = ", ".join(_ids(df[bad]))
-            raise ValueError(f"station table {path}: invalid '{col}' for {rows}")
-        df[col] = values
-
-    measured = df["vs30_measured"].map(_parse_bool)
-    if measured.isna().any():
-        rows = ", ".join(_ids(df[measured.isna()]))
-        raise ValueError(f"station table {path}: 'vs30_measured' must be true/false for {rows}")
-    df["vs30_measured"] = measured.astype(bool)
-
-    dupes = df.duplicated(["network", "station"], keep=False)
-    if dupes.any():
-        rows = ", ".join(sorted(set(_ids(df[dupes]))))
-        raise ValueError(f"station table {path}: duplicate entries for {rows}")
-    columns = [*STATION_TABLE_REQUIRED, *STATION_TABLE_OPTIONAL]
-    return df[columns].reset_index(drop=True)
-
-
-def station_table_sites(table: pd.DataFrame) -> dict[tuple[str, str], SiteInfo]:
-    """(network, station) -> `SiteInfo` for a table from `read_station_table`."""
-    return {
-        (r.network, r.station): SiteInfo(
-            vs30=float(r.vs30),
-            vs30_source=r.vs30_source,
-            vs30_measured=bool(r.vs30_measured),
-            latitude=float(r.station_latitude),
-            longitude=float(r.station_longitude),
-            elevation=float(r.station_elevation),
-        )
-        for r in table.itertuples(index=False)
-    }
 
 
 def _ids(df: pd.DataFrame) -> list[str]:

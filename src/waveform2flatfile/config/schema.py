@@ -1,8 +1,24 @@
 """Typed representation of a waveform2flatfile TOML configuration.
 
-Each TOML table maps to one dataclass. Validation that only needs the values
-themselves lives here (in `__post_init__`); anything that needs the file
-system (path resolution) lives in `waveform2flatfile.config.loader`.
+Each TOML table maps to one frozen dataclass:
+
+| TOML table              | Dataclass                  |
+|-------------------------|----------------------------|
+| `[run]`                 | `RunConfig`                |
+| `[[sources]]`           | `SourceConfig` (one each)  |
+| `[processing]`          | `ProcessingConfig`         |
+| `[processing.distance_window]` | `DistanceWindowConfig` |
+| `[processing.energy_window]`   | `EnergyWindowConfig`   |
+| `[intensity_measures]`  | `IntensityMeasureConfig`   |
+| `[flatfile]`            | `FlatfileConfig`           |
+
+`Config` holds them all. Every attribute documented below is a TOML key of
+the same name; the defaults are in each class's signature (e.g.
+`ProcessingConfig(instruments=..., snr_threshold=3.0, ...)`) and in the
+example configuration of the user guide (Configuration page). Validation that only needs the
+values themselves lives here (in `__post_init__`, raising `ConfigError`);
+anything that needs the file system (path resolution) lives in
+`waveform2flatfile.config.loader`.
 """
 
 from __future__ import annotations
@@ -20,12 +36,32 @@ class ConfigError(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class Grid:
-    """A frequency or period grid, given explicitly or as min/max/num/spacing."""
+    """A frequency or period grid, given explicitly or as min/max/num/spacing.
+
+    In TOML, either a list of values or a table:
+
+    ```toml
+    sd_periods = [0.1, 0.2, 0.5, 1.0]
+    fas_frequencies = { min = 0.1, max = 50.0, num = 100, spacing = "log" }
+    ```
+    """
 
     values: tuple[float, ...]
+    """The grid values, positive and strictly increasing."""
 
     @classmethod
     def from_toml(cls, value: Any, name: str) -> Grid:
+        """Build a grid from its TOML value.
+
+        Parameters:
+
+        - `value`: a list of values, or a table with `min`, `max`, `num` and
+          optionally `spacing` (`"log"`, the default, or `"linear"`).
+        - `name`: the TOML key, used in error messages.
+
+        Raises `ConfigError` if the table is incomplete or the values are not
+        positive and strictly increasing.
+        """
         if isinstance(value, (list, tuple)):
             vals = np.asarray(value, dtype=float)
         elif isinstance(value, dict):
@@ -54,9 +90,16 @@ class Grid:
 
 @dataclass(frozen=True, slots=True)
 class RunConfig:
+    """`[run]`: where the run keeps its files."""
+
     workdir: Path
+    """Working directory for the merged stream2segment YAML, the station
+    lists, the downloaded Vs30 table and the logs (`process.log`). Default
+    `./wv2ff_run`, relative to the config file."""
     db: str | None
-    """stream2segment database URL; None when every source is file-based."""
+    """stream2segment database URL: `sqlite:///path/to/file.sqlite` (relative
+    paths are resolved against the config file's folder) or a Postgres URL.
+    Required unless every source is file-based (`local_mseed`), then None."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,8 +107,13 @@ class SourceConfig:
     """One `[[sources]]` entry. `options` holds every key except `type` and `name`."""
 
     type: str
+    """Registered source type: `"fdsn"`, `"fdsn_site"` or `"local_mseed"`
+    (see `waveform2flatfile.sources`)."""
     name: str
+    """Unique name of the source, used in logs and file names. Default
+    `<type>_<index>`."""
     options: dict[str, Any] = field(default_factory=dict)
+    """The source's own keys, checked by the source class."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,10 +126,15 @@ class DistanceWindowConfig:
     """
 
     before: float = 5.0
+    """Seconds before the P arrival at which the signal window starts."""
     after: float = 15.0
+    """Seconds added to the Lg travel time."""
     lg_vel: float = 3.0
+    """Lg velocity (km/s) for the travel time Rhypo / `lg_vel`."""
     min_duration: float = 30.0
+    """Shortest window (s)."""
     max_duration: float = 115.0
+    """Longest window (s)."""
 
     def __post_init__(self) -> None:
         if self.lg_vel <= 0:
@@ -100,7 +153,9 @@ class EnergyWindowConfig:
     """
 
     arrival_shift: float = -2.0
+    """Shift (s) applied to the P arrival; negative is earlier."""
     energy_range: tuple[float, float] = (0.1, 0.9)
+    """Fractions of the total energy bounding the signal window."""
 
     def __post_init__(self) -> None:
         lo, hi = self.energy_range
@@ -111,11 +166,19 @@ class EnergyWindowConfig:
 
 
 SNR_WINDOW_METHODS = ("distance", "energy")
+"""Allowed values of `ProcessingConfig.snr_window`."""
 
 
 @dataclass(frozen=True, slots=True)
 class ProcessingConfig:
+    """`[processing]`: record selection, processing chain and filtering.
+
+    See `waveform2flatfile.processing` for how each setting is used.
+    """
+
     instruments: tuple[str, ...] = ("HN", "HL", "HG", "HH", "BH", "EH")
+    """Band + instrument codes of the channels to process: strong-motion
+    accelerometers, broadband and short-period velocity sensors."""
     snr_threshold: float = 3.0
     """Minimum signal-to-noise ratio of the smoothed Fourier spectra."""
     filter_corners: int = 2
@@ -123,6 +186,8 @@ class ProcessingConfig:
     acausal: bool = True
     """Zero-phase (acausal) filtering."""
     multi_process: bool | int = False
+    """Process records in parallel: `true` for all CPUs, an integer for that
+    many processes, `false` for one."""
     snr_window: str = "distance"
     """Noise and signal windows: "distance" (Altindal) or "energy" (Bindi)."""
     snr_bandwidth: float = 40.0
@@ -144,7 +209,9 @@ class ProcessingConfig:
     highcut_nyquist_fraction: float = 0.9
     """Highest allowed high-cut corner frequency as a fraction of Nyquist."""
     distance_window: DistanceWindowConfig = field(default_factory=DistanceWindowConfig)
+    """`[processing.distance_window]`, used when `snr_window = "distance"`."""
     energy_window: EnergyWindowConfig = field(default_factory=EnergyWindowConfig)
+    """`[processing.energy_window]`, used when `snr_window = "energy"`."""
 
     def __post_init__(self) -> None:
         if self.snr_window not in SNR_WINDOW_METHODS:
@@ -195,7 +262,7 @@ class ProcessingConfig:
 
 # Default grids, used when `[intensity_measures]` does not set them.
 # Default frequency set based on Bayless & Abrahamson (2019)
-DEFAULT_FAS_FREQUENCIES = [
+_DEFAULT_FAS_FREQUENCIES = [
     0.100000,
     0.102329,
     0.104713,
@@ -500,7 +567,7 @@ DEFAULT_FAS_FREQUENCIES = [
 ]  # Hz
 
 # Default period set corresponds to the ESM set
-DEFAULT_SD_PERIODS = [
+_DEFAULT_SD_PERIODS = [
     0.01,
     0.02,
     0.022,
@@ -608,16 +675,31 @@ DEFAULT_SD_PERIODS = [
     10.0,
 ]  # s
 
+DEFAULT_FAS_FREQUENCIES: tuple[float, ...] = tuple(_DEFAULT_FAS_FREQUENCIES)
+"""Default EAS frequencies (Hz): the 301 log-spaced values from 0.1 to 100 Hz
+of Bayless & Abrahamson (2019)."""
+DEFAULT_SD_PERIODS: tuple[float, ...] = tuple(_DEFAULT_SD_PERIODS)
+"""Default Sd periods (s): the 105 periods from 0.01 to 10 s of the ESM
+flatfile."""
+
 
 @dataclass(frozen=True, slots=True)
 class IntensityMeasureConfig:
+    """`[intensity_measures]`: grids and settings of the intensity measures.
+
+    See `waveform2flatfile.ims` for the definitions.
+    """
+
     fas_frequencies: Grid = field(
         default_factory=lambda: Grid.from_toml(DEFAULT_FAS_FREQUENCIES, "fas_frequencies")
     )
+    """Frequencies (Hz) of the EAS columns. Default `DEFAULT_FAS_FREQUENCIES`."""
     sd_periods: Grid = field(
         default_factory=lambda: Grid.from_toml(DEFAULT_SD_PERIODS, "sd_periods")
     )
+    """Periods (s) of the Sd columns. Default `DEFAULT_SD_PERIODS`."""
     damping: float = 0.05
+    """Damping ratio of the oscillators for Sd."""
     bandwidth: float | None = None
     """Konno-Ohmachi smoothing bandwidth for the Fourier spectra; None: no smoothing."""
     normalize: bool = True
@@ -638,13 +720,23 @@ class IntensityMeasureConfig:
 
 @dataclass(frozen=True, slots=True)
 class FlatfileConfig:
+    """`[flatfile]`: output file and its optional columns."""
+
     path: Path
+    """Flatfile path, relative to the config file. An existing flatfile is
+    merged with the new rows (one row per `wfid`)."""
     format: str = "csv"
+    """Output format; only `"csv"` for now."""
     include_quality_columns: bool = True
+    """Add the processing columns (corner frequencies, usable band, number of
+    components, SNR flags); see `waveform2flatfile.flatfile.columns`."""
     vs30_table: Path | None = None
     """User Vs30 file; None downloads the ESM station list at each run."""
     processed_waveforms_dir: Path | None = None
-    """Directory for the processed records, one miniSEED file per `wfid`; None: not saved."""
+    """Directory for the processed records, one miniSEED file per `wfid`; None: not saved.
+
+    When set, the flatfile gets a `processed_waveform` column with each
+    file's path relative to the flatfile's folder."""
 
     def __post_init__(self) -> None:
         if self.format != "csv":
@@ -656,8 +748,14 @@ class Config:
     """The whole configuration of one waveform2flatfile run."""
 
     source_file: Path | None
+    """The TOML file the configuration was read from; None if built in code."""
     run: RunConfig
+    """`[run]`."""
     sources: tuple[SourceConfig, ...]
+    """The `[[sources]]` entries, in order."""
     processing: ProcessingConfig
+    """`[processing]`."""
     intensity_measures: IntensityMeasureConfig
+    """`[intensity_measures]`."""
     flatfile: FlatfileConfig
+    """`[flatfile]`."""

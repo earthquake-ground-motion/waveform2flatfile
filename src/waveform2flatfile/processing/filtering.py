@@ -24,6 +24,7 @@ _FLOOR = 1e-12
 
 
 def snr_frequencies(nyquist: float) -> np.ndarray:
+    """The `SNR_FREQUENCIES` up to `nyquist` (Hz)."""
     return SNR_FREQUENCIES[SNR_FREQUENCIES <= nyquist]
 
 
@@ -31,6 +32,13 @@ def snr_spectrum(
     trace: Trace, windows: Windows, frequencies: np.ndarray, bandwidth: float = 40.0
 ) -> np.ndarray:
     """Konno-Ohmachi smoothed signal / noise Fourier amplitude ratio at `frequencies`.
+
+    Parameters:
+
+    - `trace`: one component, acceleration.
+    - `windows`: the noise and signal windows.
+    - `frequencies`: frequencies (Hz) at which to evaluate the ratio.
+    - `bandwidth`: Konno-Ohmachi bandwidth $b$.
 
     When the noise window is shorter than the signal window (record too
     short before P), the noise amplitudes are scaled by
