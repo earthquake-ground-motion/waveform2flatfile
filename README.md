@@ -4,17 +4,19 @@ Python tools for downloading and processing seismic waveform data to prepare gro
 > **Status: pre-alpha.** FDSN download (event-first and station-first), the
 > flatfile metadata columns, station Vs30, the CSV writer and the intensity
 > measures (RotD50 PGA, PGV and Sd(T); EAS with optional Konno-Ohmachi
-> smoothing) work. Records are only minimally corrected (demean, taper,
-> instrument response) until the full processing chain is added; local
-> miniSEED ingestion is not implemented yet (see the development plan).
+> smoothing) and the record processing chain work. Local miniSEED ingestion
+> is not implemented yet (see the development plan).
 
 ## What it does
 
 1. **Collect records** into a [stream2segment](https://github.com/rizac/stream2segment)
    database, from FDSN web services (EIDA, IRIS, ...) and/or from local folders
    of miniSEED files (e.g. private networks).
-2. **Process** each 3-component station record (instrument correction,
-   rotation, SNR-based bandpass filtering).
+2. **Process** each 3-component station record: saturation check,
+   instrument correction to acceleration, rotation to Z/N/E, and an acausal
+   Butterworth bandpass whose corners are picked per component from the
+   smoothed signal-to-noise ratio (noise and signal windows by distance or by
+   energy, set in `[processing]`).
 3. **Compute intensity measures**: PGA, PGV and Sd(T) (RotD50), Fourier
    amplitude spectra of the two horizontals and their effective amplitude
    spectrum (EAS).
@@ -31,8 +33,9 @@ uv sync --group explore       # adds geopandas, jupyter, contextily
 uv sync --extra postgres      # only if you use a Postgres database
 ```
 
-stream2segment is installed from GitHub at a pinned commit of its `dev2`
-branch (see `[tool.uv.sources]` in `pyproject.toml`). To develop against a local
+stream2segment is installed from GitHub, following its `dev2` branch (see
+`[tool.uv.sources]` in `pyproject.toml`; `uv lock --upgrade-package
+stream2segment` picks up new commits). To develop against a local
 clone instead, change that entry to
 `stream2segment = { path = "../stream2segment", editable = true }`.
 
@@ -68,8 +71,21 @@ Source types:
 The flatfile is CSV. Re-running merges new records into it, keeping one row
 per `wfid` (`<event_id>_<network>.<station>.<location>.<instrument>`), so
 sensors at different depths of one station, and co-located sensors (e.g. HH
-and HN), are separate rows. Records without both horizontal components, or
-with gaps, are skipped and logged in `process.log`.
+and HN), are separate rows. Records are skipped, with the reason in
+`process.log`, when a horizontal component is missing, has gaps, is
+saturated or has no band with SNR above `snr_threshold`. A record whose
+vertical alone fails the SNR test is kept, with `vertical_snr_ok = False`.
+The corner frequencies are written to the flatfile (`lowcut_*`, `highcut_*`);
+`usable_fmin` and `usable_fmax` give the band where both horizontals are
+reliable. Sd and EAS are written at every period and frequency: filter them
+with that band downstream.
+
+The processed records are not stored in the database, which keeps only the
+raw data: every run processes them again. To keep them, set
+`[flatfile] processed_waveforms_dir`; each record is then written there as
+`<wfid>.mseed` (filtered acceleration in cm/s², 64-bit floats). See
+`examples/notebooks/process_one_record.py` for processing a single record
+and comparing it with the unprocessed one.
 
 The run is configured with one TOML file. The `[sources.download]` table of an
 `fdsn` source is merged over stream2segment's own `download.yaml` template;

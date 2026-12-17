@@ -2,8 +2,10 @@ import math
 import tomllib
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
+from obspy import read
 
 from waveform2flatfile.config import parse_config
 from waveform2flatfile.pipeline import flatfile_columns, process
@@ -18,13 +20,14 @@ RA,OGSM,48.0,7.0,450.0,Vs30 inferred from slope,False
 """
 
 
-def _config(tmp_path: Path, example_config_text: str, sources=None):
+def _config(tmp_path: Path, example_config_text: str, sources=None, **flatfile):
     raw = tomllib.loads(example_config_text)
     (tmp_path / "vs30.csv").write_text(VS30_CSV)
     raw["flatfile"]["vs30_table"] = str(tmp_path / "vs30.csv")
     raw["run"] = {"workdir": str(tmp_path / "run"), "db": build_db(tmp_path / "t.sqlite")}
     raw["flatfile"]["path"] = str(tmp_path / "run" / "flatfile.csv")
     raw["intensity_measures"] = {"fas_frequencies": [0.1, 1.0], "sd_periods": [0.1, 1.0]}
+    raw["flatfile"].update(flatfile)
     if sources is not None:
         raw["sources"] = sources
     return parse_config(raw, base_dir=tmp_path)
@@ -54,6 +57,14 @@ def test_process_writes_one_row_per_station_record(tmp_path, example_config_text
     im_cols = [c for c in df.columns if c in ("PGA", "PGV") or c.startswith(("EAS(", "Sd("))]
     assert len(im_cols) == 2 + 2 + 2  # grids set in `_config`
     assert (df[im_cols] > 0).all().all()
+    # quality columns from the processing chain
+    assert 0.4 <= row["lowcut_EW"] < row["highcut_EW"] <= 30.0
+    assert 0.4 <= row["lowcut_NS"] < row["highcut_NS"] <= 30.0
+    assert row["usable_fmin"] == max(row["lowcut_EW"], row["lowcut_NS"])
+    assert row["usable_fmax"] == min(row["highcut_EW"], row["highcut_NS"])
+    assert bool(row["vertical_snr_ok"]) is True
+    assert row["snr_window"] == "distance"
+    assert "clipped" not in df.columns
     assert row["vs30"] == 620.0
     assert row["vs30_source"] == "Vs30 measured (MASW)"
     assert bool(row["vs30_measured"]) is True
@@ -89,6 +100,33 @@ def test_site_station_list_filters_records(tmp_path, example_config_text):
     )
     summary = process(cfg, verbose=False)
     assert summary.rows_written == 2  # XX.FAR is outside the station radius
+
+
+def test_processed_waveforms_not_saved_by_default(tmp_path, example_config_text):
+    cfg = _config(tmp_path, example_config_text)
+    assert cfg.flatfile.processed_waveforms_dir is None
+    process(cfg, verbose=False)
+    assert not list(tmp_path.rglob("*.mseed"))
+
+
+def test_processed_waveforms_export(tmp_path, example_config_text):
+    cfg = _config(tmp_path, example_config_text, processed_waveforms_dir="processed")
+    out_dir = tmp_path / "processed"
+    assert cfg.flatfile.processed_waveforms_dir == out_dir
+    process(cfg, verbose=False)
+    df = pd.read_csv(cfg.flatfile.path)
+    files = sorted(p.name for p in out_dir.glob("*.mseed"))
+    assert files == sorted(f"{w}.mseed" for w in df["wfid"])
+    st = read(str(out_dir / "evt20200101_FR.STR.00.HN.mseed"))
+    assert sorted(tr.stats.channel for tr in st) == ["HNE", "HNN", "HNZ"]
+    assert {tr.data.dtype for tr in st} == {np.dtype("float64")}
+    assert len({tr.stats.npts for tr in st}) == 1
+    row = df.set_index("wfid").loc["evt20200101_FR.STR.00.HN"]
+    north, east = (st.select(component=c)[0].data for c in "NE")
+    # the exported record is the one the IMs used: a rotated component never
+    # exceeds the vector amplitude, so neither does RotD50 PGA
+    assert row["PGA"] <= np.hypot(north, east).max() * (1 + 1e-9)
+    assert row["PGA"] >= 0.5 * max(np.abs(north).max(), np.abs(east).max())
 
 
 def test_instrument_selection(tmp_path, example_config_text):
