@@ -9,11 +9,14 @@ from waveform2flatfile.registry import Registry
 
 
 class Source(Protocol):
-    """A data source writes records into the stream2segment database.
+    """A data source of records for the flatfile.
 
     Implementations are classes constructed with `(source_config, config)` and
-    exposing `populate()`. After `populate()` every new record must be readable
-    by `stream2segment.process` like a downloaded one.
+    exposing `populate()`. By default a source writes raw records into the
+    stream2segment database: after `populate()` every new record must be
+    readable by `stream2segment.process` like a downloaded one. A source with
+    `uses_database = False` instead yields finished flatfile rows from
+    `rows(row_config)` (see `local_mseed`).
     """
 
     def __init__(self, source: SourceConfig, config: Config) -> None: ...

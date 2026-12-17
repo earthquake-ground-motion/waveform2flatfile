@@ -48,7 +48,7 @@ def validate(config: Path) -> None:
 
     click.echo(f"Config:    {cfg.source_file}")
     click.echo(f"Workdir:   {cfg.run.workdir}")
-    click.echo(f"Database:  {cfg.run.db}")
+    click.echo(f"Database:  {cfg.run.db or '(none: file sources only)'}")
     for src in cfg.sources:
         click.echo(f"Source:    {src.name} ({src.type})")
     ims = cfg.intensity_measures

@@ -21,7 +21,7 @@ def test_init_and_validate(tmp_path):
 
 def test_validate_reports_config_errors(tmp_path):
     bad = tmp_path / "bad.toml"
-    bad.write_text("[run]\nworkdir = '.'\n")
+    bad.write_text("[run]\nworkdir = '.'\n\n[[sources]]\ntype = 'fdsn'\n")
     result = CliRunner().invoke(cli, ["validate", str(bad)])
     assert result.exit_code != 0
     assert "db" in result.output

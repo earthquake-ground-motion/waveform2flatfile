@@ -42,8 +42,6 @@ def parse_config(
 
     run_raw = _table(raw, "run")
     workdir = _resolve(base_dir, run_raw.get("workdir", "./wv2ff_run"))
-    db = resolve_db_url(_require(run_raw, "db", "run"), base_dir)
-    run = RunConfig(workdir=workdir, db=db)
 
     sources_raw = raw.get("sources", [])
     if not isinstance(sources_raw, list) or not sources_raw:
@@ -54,10 +52,19 @@ def parse_config(
         stype = _require(src, "type", f"sources[{i}]")
         name = src.pop("name", f"{stype}_{i}")
         src.pop("type")
+        if stype in FILE_SOURCES and "records" in src:
+            src["records"] = _resolve(base_dir, Path(src["records"]).expanduser())
         sources.append(SourceConfig(type=stype, name=name, options=src))
     names = [s.name for s in sources]
     if len(set(names)) != len(names):
         raise ConfigError(f"source names must be unique, got {names}")
+
+    # a database is needed unless every source reads its records from files
+    if "db" in run_raw or any(s.type not in FILE_SOURCES for s in sources):
+        db = resolve_db_url(_require(run_raw, "db", "run"), base_dir)
+    else:
+        db = None
+    run = RunConfig(workdir=workdir, db=db)
 
     processing = ProcessingConfig.from_dict(_table(raw, "processing", required=False))
 
@@ -95,6 +102,10 @@ def parse_config(
         intensity_measures=ims,
         flatfile=flatfile,
     )
+
+
+FILE_SOURCES = frozenset({"local_mseed"})
+"""Source types that read records from files, without the database."""
 
 
 def _as_float(value: Any, name: str) -> float:

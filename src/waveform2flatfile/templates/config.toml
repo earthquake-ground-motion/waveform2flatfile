@@ -6,12 +6,14 @@
 [run]
 # Working directory for the database, merged stream2segment YAML and logs
 workdir = "./wv2ff_run"
-# stream2segment database (SQLite file or Postgres URL)
+# stream2segment database (SQLite file or Postgres URL). Not needed when
+# every source is "local_mseed".
 db = "sqlite:///./wv2ff_run/wv2ff.sqlite"
 
 # ---------------------------------------------------------------------------
-# Data sources. Each [[sources]] entry is run in order and fills the database.
-# `type` selects a registered source: "fdsn" or "local_mseed".
+# Data sources. Each [[sources]] entry is run in order. `type` selects a
+# registered source: "fdsn" and "fdsn_site" download raw records into the
+# database; "local_mseed" reads already processed records from disk.
 # ---------------------------------------------------------------------------
 
 [[sources]]
@@ -47,12 +49,16 @@ maxmag = 7
 minmag_radius = 1
 maxmag_radius = 3
 
+# Already processed records (filtered acceleration) listed in a CSV with the
+# flatfile metadata columns plus `processed_waveform`, the path of each
+# record's miniSEED file relative to the CSV. They skip the database and the
+# processing chain; only the intensity measures are computed. A flatfile
+# written with `processed_waveforms_dir` set is such a CSV.
 # [[sources]]
 # type = "local_mseed"
 # name = "private_network"
-# folder = "./private_records"
-# stationxml = "./private_records/stations.xml"
-# events = "./private_records/events.xml"
+# records = "./private_records/records.csv"
+# units = "cm/s^2"   # or "m/s^2"
 
 # ---------------------------------------------------------------------------
 # Record processing
@@ -150,6 +156,7 @@ include_quality_columns = true
 # station_latitude and station_longitude. Stations not in the list get NaN.
 # vs30_table = "./station_vs30.csv"
 # Save the processed records (filtered acceleration in cm/s^2, 64-bit float
-# miniSEED), one file <wfid>.mseed per flatfile row, in this directory.
-# Default: not saved.
+# miniSEED), one file <wfid>.mseed per flatfile row, in this directory, and
+# add a `processed_waveform` column with each file's path relative to the
+# flatfile. Default: not saved.
 # processed_waveforms_dir = "./wv2ff_run/processed"

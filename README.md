@@ -4,8 +4,8 @@ Python tools for downloading and processing seismic waveform data to prepare gro
 > **Status: pre-alpha.** FDSN download (event-first and station-first), the
 > flatfile metadata columns, station Vs30, the CSV writer and the intensity
 > measures (RotD50 PGA, PGV and Sd(T); EAS with optional Konno-Ohmachi
-> smoothing) and the record processing chain work. Local miniSEED ingestion
-> is not implemented yet (see the development plan).
+> smoothing), the record processing chain and the ingestion of processed
+> local miniSEED records work.
 
 ## What it does
 
@@ -67,6 +67,17 @@ Source types:
   `station_radius_km` of a site, then every event within `event_radius_km` of
   any of those stations. See `examples/vendenheim/` and `examples/lacq/`
   (`config_trial.toml` is a three-month Vendenheim run for a quick check).
+* `local_mseed`: records that are already processed, as miniSEED files (one
+  per record, acceleration in cm/s² by default, `units = "m/s^2"` otherwise)
+  listed in a CSV with the flatfile's metadata columns plus a
+  `processed_waveform` column (the miniSEED path relative to the CSV). No
+  database or download is used: the records are checked and only the
+  intensity measures are computed. A flatfile written with
+  `processed_waveforms_dir` set has exactly this layout, so it can be read
+  back as a `local_mseed` source.
+  Give `usable_fmin` and `usable_fmax` (or the horizontal corners
+  `lowcut_EW`, `lowcut_NS`, `highcut_EW`, `highcut_NS`, from which they are
+  derived) so the flatfile records each record's usable band.
 
 The flatfile is CSV. Re-running merges new records into it, keeping one row
 per `wfid` (`<event_id>_<network>.<station>.<location>.<instrument>`), so

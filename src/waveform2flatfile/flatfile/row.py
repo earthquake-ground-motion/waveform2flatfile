@@ -13,11 +13,13 @@ that cannot be used raise `SkipSegment`, so they are logged and skipped.
 from __future__ import annotations
 
 import math
+import os
 from typing import Any
 
 from stream2segment.process import SkipSegment
 
 from waveform2flatfile.config.schema import Grid, IntensityMeasureConfig, ProcessingConfig
+from waveform2flatfile.flatfile.columns import WAVEFORM_PATH_COLUMN
 from waveform2flatfile.flatfile.waveforms import write_processed_waveforms
 from waveform2flatfile.ims import INTENSITY_MEASURES
 from waveform2flatfile.metadata.distances import (
@@ -129,7 +131,10 @@ def make_row(stream: Any, inventory: Any, event: Any, config: dict[str, Any]) ->
     }
 
     if config.get("processed_waveforms_dir"):
-        write_processed_waveforms(record.stream, config["processed_waveforms_dir"], row["wfid"])
+        path = write_processed_waveforms(
+            record.stream, config["processed_waveforms_dir"], row["wfid"]
+        )
+        row[WAVEFORM_PATH_COLUMN] = os.path.relpath(path, config["flatfile_dir"])
 
     ims_cfg = _ims_config(config)
     for name in IM_NAMES:

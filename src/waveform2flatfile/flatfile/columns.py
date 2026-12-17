@@ -49,6 +49,14 @@ QUALITY_COLUMNS: tuple[str, ...] = (
 )
 
 
+WAVEFORM_PATH_COLUMN = "processed_waveform"
+"""Path of the record's processed miniSEED file, relative to the flatfile's folder.
+
+In the flatfile only when processed records are exported; required in the
+records CSV of a `local_mseed` source.
+"""
+
+
 def format_value(value: float) -> str:
     """Format a frequency or period for a column name: 4 significant digits,
     always with a decimal point (0.01 -> '0.01', 100 -> '100.0')."""
@@ -66,11 +74,18 @@ def spectral_columns(prefix: str, values: Iterable[float]) -> list[str]:
     return names
 
 
-def build_columns(im_columns: Sequence[str], include_quality_columns: bool = True) -> list[str]:
-    """Full ordered column list: metadata, IM columns, then quality columns."""
+def build_columns(
+    im_columns: Sequence[str],
+    include_quality_columns: bool = True,
+    include_waveform_path: bool = False,
+) -> list[str]:
+    """Full ordered column list: metadata, IM columns, quality columns, then
+    the processed waveform path."""
     cols = list(METADATA_COLUMNS) + list(im_columns)
     if include_quality_columns:
         cols += list(QUALITY_COLUMNS)
+    if include_waveform_path:
+        cols.append(WAVEFORM_PATH_COLUMN)
     if len(set(cols)) != len(cols):
         raise ValueError("duplicate flatfile column names")
     return cols

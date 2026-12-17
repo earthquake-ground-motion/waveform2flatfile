@@ -55,7 +55,8 @@ class Grid:
 @dataclass(frozen=True, slots=True)
 class RunConfig:
     workdir: Path
-    db: str
+    db: str | None
+    """stream2segment database URL; None when every source is file-based."""
 
 
 @dataclass(frozen=True, slots=True)

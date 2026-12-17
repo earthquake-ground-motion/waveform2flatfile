@@ -1,4 +1,9 @@
-"""Run orchestration: sources -> database -> processing -> flatfile."""
+"""Run orchestration: sources -> database -> processing -> flatfile.
+
+Sources with `uses_database = False` (`local_mseed`, already processed
+records) skip the database and the processing chain: their `rows()` go
+straight to the flatfile.
+"""
 
 from __future__ import annotations
 
@@ -23,7 +28,11 @@ def flatfile_columns(config: Config) -> list[str]:
     im_cols: list[str] = []
     for name in IM_NAMES:
         im_cols += INTENSITY_MEASURES.get(name).columns(config.intensity_measures)
-    return build_columns(im_cols, config.flatfile.include_quality_columns)
+    return build_columns(
+        im_cols,
+        config.flatfile.include_quality_columns,
+        include_waveform_path=config.flatfile.processed_waveforms_dir is not None,
+    )
 
 
 def check_sources(config: Config) -> None:
@@ -34,6 +43,11 @@ def check_sources(config: Config) -> None:
 
 def build_sources(config: Config) -> list[Any]:
     return [SOURCES.get(src.type)(src, config) for src in config.sources]
+
+
+def database_sources(sources: list[Any]) -> list[Any]:
+    """Sources whose records go through the stream2segment database."""
+    return [s for s in sources if getattr(s, "uses_database", True)]
 
 
 def load_event_ids(db_url: str) -> dict[int, str]:
@@ -68,11 +82,13 @@ def allowed_stations(sources: list[Any]) -> set[tuple[str, str]] | None:
 def row_config(config: Config, sources: list[Any]) -> dict[str, Any]:
     """The plain (picklable) dict passed to `flatfile.row.make_row`."""
     ims = config.intensity_measures
+    db_sources = database_sources(sources)
     return {
         "instruments": tuple(config.processing.instruments),
-        "stations": allowed_stations(sources),
-        "event_ids": load_event_ids(config.run.db),
+        "stations": allowed_stations(database_sources(sources)) if db_sources else None,
+        "event_ids": load_event_ids(config.run.db) if db_sources else {},
         "include_quality_columns": config.flatfile.include_quality_columns,
+        "flatfile_dir": str(config.flatfile.path.parent),
         "processed_waveforms_dir": (
             str(config.flatfile.processed_waveforms_dir)
             if config.flatfile.processed_waveforms_dir
@@ -108,7 +124,8 @@ def download(config: Config) -> None:
     """Fill the database from every configured source."""
     config.run.workdir.mkdir(parents=True, exist_ok=True)
     for source in build_sources(config):
-        logger.info("source %s: populating database", source.source.name)
+        if getattr(source, "uses_database", True):
+            logger.info("source %s: populating database", source.source.name)
         source.populate()
 
 
@@ -123,18 +140,23 @@ def process(config: Config, verbose: bool = True) -> RunSummary:
     if config.flatfile.processed_waveforms_dir:
         config.flatfile.processed_waveforms_dir.mkdir(parents=True, exist_ok=True)
     sources = build_sources(config)
-    rows = list(
-        map_segments(
+    cfg = row_config(config, sources)
+    rows: list[dict[str, Any]] = []
+    if database_sources(sources):
+        rows += map_segments(
             make_row,
             config.run.db,
             segments_selection={},
             group_components=True,
-            config=row_config(config, sources),
+            config=cfg,
             logfile=str(config.run.workdir / "process.log"),
             verbose=verbose,
             multi_process=config.processing.multi_process,
         )
-    )
+    for source in sources:
+        if not getattr(source, "uses_database", True):
+            logger.info("source %s: reading processed records", source.source.name)
+            rows += source.rows(cfg)
     frame = write_flatfile(rows, flatfile_columns(config), config.flatfile.path)
     return RunSummary(len(rows), len(frame), config.flatfile.path)
 
