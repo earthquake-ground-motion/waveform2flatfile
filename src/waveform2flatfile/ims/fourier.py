@@ -1,7 +1,17 @@
-"""Fourier amplitude spectra of the two horizontals and their EAS.
+r"""Fourier amplitude spectra of the two horizontals and their EAS.
 
 Spectra are of ACCELERATION, in cm/s (conversion to displacement is done
-downstream of the flatfile).
+downstream of the flatfile). The effective amplitude spectrum combines the
+two horizontals:
+
+$$
+\mathrm{EAS}(f) = \sqrt{\tfrac{1}{2}\left(|A_{EW}(f)|^2 + |A_{NS}(f)|^2\right)},
+$$
+
+optionally smoothed with the Konno-Ohmachi window
+(`[intensity_measures] bandwidth`), otherwise interpolated in log-log space at
+`[intensity_measures] fas_frequencies`. Frequencies outside the spectrum, or
+where the smoothing window holds too few spectral lines, give NaN.
 """
 
 from __future__ import annotations
@@ -75,6 +85,7 @@ except ImportError:
 
 
 def nextpow2(nval: int) -> int:
+    """The smallest power of two not below `nval`."""
     m_f = np.log2(nval)
     m_i = np.ceil(m_f)
     return int(2.0**m_i)
@@ -83,15 +94,15 @@ def nextpow2(nval: int) -> int:
 def get_fourier_spectrum(
     time_series: np.ndarray, time_step: float
 ) -> tuple[np.ndarray, np.ndarray]:
-    """
-    Returns the Fourier spectrum of the time series
-    :param numpy.ndarray time_series:
-        Array of values representing the time series
-    :param float time_step:
-        Time step of the time series
-    :returns:
-        Frequency (as numpy array)
-        Fourier Amplitude (as numpy array)
+    """One-sided Fourier amplitude spectrum, zero-padded to a power of two.
+
+    Parameters:
+
+    - `time_series`: the samples.
+    - `time_step`: time step (s).
+
+    Returns `(frequencies, amplitudes)` without the zero frequency; the
+    amplitudes are `time_step * |FFT|`, in the units of `time_series` × s.
     """
     n_val = nextpow2(len(time_series))
     # numpy.fft.fft will zero-pad records whose length is less than the
@@ -107,9 +118,14 @@ def get_fourier_spectrum(
 def get_effective_amplitude_spectrum(
     x_component: np.ndarray, y_component: np.ndarray, time_step: float
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Returns the effective amplitude spectrum from two components of ground motion, defined
-    as:
-    EAS(f) = sqrt(0.5 * (FAS_x ** 2 + FAs_y ** 2.))
+    """Effective amplitude spectrum of two components, EAS = sqrt((FAS_x² + FAS_y²) / 2).
+
+    Parameters:
+
+    - `x_component`, `y_component`: the two horizontals, same length.
+    - `time_step`: time step (s).
+
+    Returns `(eas, frequencies)`, unsmoothed, at the FFT frequencies.
     """
     assert len(x_component) == len(y_component), "Length of two components not the same"
     xfreq, xfas = get_fourier_spectrum(x_component, time_step)
@@ -119,12 +135,26 @@ def get_effective_amplitude_spectrum(
 
 def get_horizontal_smoothed_eas(
     stream: Stream,
-    frequencies: np.ndarray = DEFAULT_FAS_FREQUENCIES,
+    frequencies: np.ndarray | None = None,
     bandwidth: float | None = None,
     normalize: bool | None = True,
     simplified: bool | None = False,
 ) -> np.ndarray:
-    """ """
+    """EAS of the two horizontals of a processed record at `frequencies`.
+
+    Parameters:
+
+    - `stream`: processed record (see `waveform2flatfile.processing.prepare`).
+    - `frequencies`: output frequencies (Hz); None for
+      `waveform2flatfile.config.schema.DEFAULT_FAS_FREQUENCIES`.
+    - `bandwidth`: Konno-Ohmachi bandwidth; None to interpolate the
+      unsmoothed EAS in log-log space instead.
+    - `normalize`, `simplified`: Konno-Ohmachi window options (see `pykooh`).
+
+    Returns the EAS (cm/s) at `frequencies`, NaN where it is undefined.
+    """
+    if frequencies is None:
+        frequencies = np.asarray(DEFAULT_FAS_FREQUENCIES)
     acceleration_x, acceleration_y, time_step = horizontal_components(stream)
     eas, xfreq = get_effective_amplitude_spectrum(acceleration_x, acceleration_y, time_step)
     if bandwidth:
@@ -139,11 +169,16 @@ def get_horizontal_smoothed_eas(
 
 
 class FourierSpectra:
+    """Columns `EAS(<f>)` (cm/s) at `[intensity_measures] fas_frequencies`.
+    Registered as "fourier"."""
+
     def columns(self, cfg: IntensityMeasureConfig) -> list[str]:
+        """One `EAS(<f>)` column per frequency."""
         freqs = cfg.fas_frequencies.values
         return spectral_columns("EAS", freqs)
 
     def compute(self, stream: Stream, cfg: IntensityMeasureConfig) -> dict[str, float]:
+        """EAS of the processed record."""
         eas = get_horizontal_smoothed_eas(
             stream,
             np.asarray(cfg.fas_frequencies.values),

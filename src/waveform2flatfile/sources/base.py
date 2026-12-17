@@ -22,8 +22,12 @@ class Source(Protocol):
     def __init__(self, source: SourceConfig, config: Config) -> None: ...
 
     def populate(self) -> int:
-        """Fill the database; return the number of new segments added."""
+        """Fill the database; return the stream2segment exit code (0 = success).
+
+        File-based sources only check that their input exists.
+        """
         ...
 
 
 SOURCES: Registry[type[Source]] = Registry("source")
+"""Registered source classes by `type`: "fdsn", "fdsn_site", "local_mseed"."""

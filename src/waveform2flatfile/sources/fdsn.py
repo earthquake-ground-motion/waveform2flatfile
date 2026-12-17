@@ -59,6 +59,7 @@ class FDSNSource:
 
     @property
     def yaml_path(self) -> Path:
+        """The merged download YAML, `<workdir>/<name>.download.yaml`."""
         return self.config.run.workdir / f"{self.source.name}.download.yaml"
 
     @property
@@ -73,6 +74,7 @@ class FDSNSource:
         return template
 
     def download_config(self) -> dict[str, Any]:
+        """The stream2segment download configuration: template + overrides."""
         return build_download_config(
             overrides=self.source.options.get("download", {}),
             db_url=self.config.run.db,
@@ -85,6 +87,7 @@ class FDSNSource:
         return write_download_yaml(self.download_config(), self.yaml_path)
 
     def populate(self) -> int:
+        """Run the stream2segment download; `RuntimeError` if it fails."""
         code = run_s2s_download(self.prepare())
         if code != 0:
             raise RuntimeError(
@@ -95,6 +98,8 @@ class FDSNSource:
 
 @dataclass(frozen=True, slots=True)
 class Station:
+    """A station found by `discover_stations`."""
+
     network: str
     station: str
     latitude: float
@@ -151,6 +156,7 @@ def discover_stations(
 
 
 def write_stations(stations: list[Station], path: Path) -> Path:
+    """Write the station list as CSV (network, station, latitude, longitude, elevation)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", newline="") as fh:
         writer = csv.writer(fh)
@@ -196,9 +202,11 @@ class FDSNSiteSource(FDSNSource):
 
     @property
     def stations_path(self) -> Path:
+        """`<workdir>/<name>.stations.csv`: the stations kept in processing."""
         return self.config.run.workdir / f"{self.source.name}.stations.csv"
 
     def download_config(self, stations: list[Station] | None = None) -> dict[str, Any]:
+        """Download configuration for the events around `stations`."""
         opts = self.source.options
         overrides: dict[str, Any] = dict(opts.get("download", {}))
         overrides.update(
@@ -242,6 +250,7 @@ class FDSNSiteSource(FDSNSource):
         return merged
 
     def prepare(self) -> Path:
+        """Find the stations, save their list and write the download YAML."""
         stations = discover_stations(
             self.data_url,
             self.latitude,

@@ -31,6 +31,7 @@ from waveform2flatfile.processing.chain import ProcessedRecord, process_record
 from waveform2flatfile.processing.quality import RecordRejected
 
 IM_NAMES = ("peak_rotd50", "fourier", "sd_rotd50")
+"""Registered intensity measures computed for every row, in column order."""
 
 
 def make_site_id(net: str, sta: str, loc: str, instrument: str) -> str:
@@ -69,6 +70,24 @@ def _processing_config(config: dict[str, Any]) -> ProcessingConfig:
 
 
 def make_row(stream: Any, inventory: Any, event: Any, config: dict[str, Any]) -> dict[str, Any]:
+    """One flatfile row from one stream2segment record.
+
+    Parameters:
+
+    - `stream`: the record's components (obspy `Stream`, raw counts), with
+      `trace.stats.segment_metadata`.
+    - `inventory`: the station's StationXML.
+    - `event`: the event's QuakeML (obspy `Catalog`), or None.
+    - `config`: the dict from `waveform2flatfile.pipeline.row_config`.
+
+    Selects the record (instrument, station list), computes the distances,
+    runs `waveform2flatfile.processing.chain.process_record`, optionally
+    exports the processed record, and computes the intensity measures.
+
+    Returns a dict with one entry per flatfile column. Raises
+    `stream2segment.process.SkipSegment` for records that are not selected
+    or cannot be processed; stream2segment logs the reason in `process.log`.
+    """
     meta = stream[0].stats.segment_metadata
     net, sta, loc = meta.network_code, meta.station_code, meta.location_code
     instrument = meta.channel_code[:2]

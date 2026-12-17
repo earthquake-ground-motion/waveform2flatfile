@@ -57,7 +57,9 @@ class ProcessedRecord:
     vertical_snr_ok: bool | None = None
     """False if Z failed the SNR test (and was dropped); None if there is no Z."""
     windows: Windows | None = None
+    """The noise and signal windows used for the SNR."""
     window_method: str = ""
+    """How the windows were set: "distance" or "energy"."""
 
     @property
     def usable_band(self) -> tuple[float, float]:
@@ -89,11 +91,39 @@ def process_record(
 ) -> ProcessedRecord:
     """Process one record for the intensity measures; see the module docstring.
 
-    `p_time` is the (theoretical) P arrival, `rhypo` the hypocentral distance
-    in km (used by the distance-based windows), `magnitude` sets the low-cut
-    floor when `cfg.magnitude_lowcut` is true. Without `inventory` the data
-    are taken as pre-corrected acceleration in `precorrected_units`, already
-    oriented N/E, and no saturation check is possible.
+    Parameters:
+
+    - `stream`: the record's traces (all components of one instrument), in
+      counts. Not modified.
+    - `inventory`: the station's StationXML. Without it the data are taken
+      as pre-corrected acceleration in `precorrected_units`, already oriented
+      N/E, and no saturation check is possible.
+    - `p_time`: the (theoretical) P arrival.
+    - `rhypo`: hypocentral distance (km), used by the distance-based windows.
+    - `magnitude`: sets the low-cut floor when `cfg.magnitude_lowcut` is true;
+      None to use `cfg.lowcut_min` alone.
+    - `cfg`: the `[processing]` settings.
+    - `precorrected_units`: "m/s^2" or "cm/s^2", only used without `inventory`.
+
+    Returns a `ProcessedRecord`: the filtered acceleration in cm/s², the
+    corner frequencies per component and the SNR windows.
+
+    Raises `waveform2flatfile.processing.quality.RecordRejected` if the record
+    cannot be used (missing component, gaps, saturation, windows too short,
+    no usable band on a horizontal, ...).
+
+    Example:
+
+    ```python
+    from waveform2flatfile.config.schema import ProcessingConfig
+    from waveform2flatfile.processing.chain import process_record
+
+    rec = process_record(stream, inventory, p_time, rhypo=25.0, magnitude=3.8,
+                         cfg=ProcessingConfig())
+    rec.stream             # N, E (and Z) acceleration, cm/s^2
+    rec.corners["N"]       # (low cut, high cut), Hz
+    rec.usable_band        # band usable on both horizontals, Hz
+    ```
     """
     st = check_components(stream, inventory)
     if inventory is not None:

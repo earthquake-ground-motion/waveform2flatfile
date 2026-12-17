@@ -1,0 +1,59 @@
+# Build the documentation with MkDocs and publish it to GitHub Pages.
+#
+# The docs are built on every pull request and push to main, so a broken
+# docstring or include fails early. They are deployed only from main, and
+# only while the repository is public: until then the deploy job is skipped.
+# To publish, make the repository public and set
+# Settings > Pages > Build and deployment > Source to "GitHub Actions".
+name: docs
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# one deployment at a time; do not cancel a deployment in progress
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: astral-sh/setup-uv@v10.3.2
+        with:
+          python-version: "3.12"
+
+      - name: Install the package and the docs dependencies (MkDocs)
+        run: uv sync --locked --group docs
+
+      - name: Build the documentation (warnings are errors)
+        run: uv run mkdocs build --strict
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site/
+
+  deploy:
+    needs: build
+    if: >-
+      github.ref == 'refs/heads/main'
+      && github.event_name != 'pull_request'
+      && !github.event.repository.private
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write      # to deploy to Pages
+      id-token: write   # to verify the deployment originates from this workflow
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

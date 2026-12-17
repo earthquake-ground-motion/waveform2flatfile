@@ -1,4 +1,8 @@
-"""Command line interface: `wv2ff <command>`."""
+"""Command line interface: `wv2ff <command>`.
+
+Commands: `init`, `validate`, `run`, `download` and `download-vs30`; see the
+Command line page of the user guide, or `wv2ff --help`.
+"""
 
 from __future__ import annotations
 

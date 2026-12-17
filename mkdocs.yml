@@ -1,0 +1,101 @@
+# MkDocs configuration of the waveform2flatfile documentation.
+#
+#   uv sync --group docs
+#   uv run mkdocs serve     # live preview at http://127.0.0.1:8000
+#   uv run mkdocs build     # static site in ./site
+#
+# Guide pages are Markdown files in docs/guide/; the API reference pages in
+# docs/reference/ are generated from the docstrings by mkdocstrings.
+
+site_name: waveform2flatfile
+site_description: Seismic waveforms to a ground motion flatfile
+site_url: https://earthquake-ground-motion.github.io/waveform2flatfile/
+repo_url: https://github.com/earthquake-ground-motion/waveform2flatfile
+repo_name: GitHub
+edit_uri: edit/main/docs/
+copyright: waveform2flatfile is licensed under GPL-3.0-or-later
+
+theme:
+  name: mkdocs
+  color_mode: dark
+  user_color_mode_toggle: false
+  custom_dir: docs/overrides
+  navigation_depth: 3
+  highlightjs: true
+  hljs_languages: [toml, yaml]
+
+exclude_docs: |
+  overrides/
+
+nav:
+  - Home: index.md
+  - User guide:
+      - Configuration: guide/configuration.md
+      - Command line: guide/cli.md
+      - Data sources: guide/sources.md
+      - Processed miniSEED records: guide/local-mseed.md
+      - Processing workflow: guide/processing.md
+      - Intensity measures: guide/intensity-measures.md
+      - Flatfile columns: guide/flatfile.md
+  - API reference:
+      - Overview: reference/index.md
+      - pipeline: reference/pipeline.md
+      - cli: reference/cli.md
+      - config: reference/config.md
+      - sources: reference/sources.md
+      - processing: reference/processing.md
+      - ims: reference/ims.md
+      - flatfile: reference/flatfile.md
+      - metadata: reference/metadata.md
+      - registry: reference/registry.md
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.arithmatex:
+      generic: true
+  - pymdownx.snippets:
+      base_path: ["."]
+      check_paths: true
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_div_format
+
+plugins:
+  - search
+  - autorefs
+  - mkdocstrings:
+      handlers:
+        python:
+          paths: [src]
+          options:
+            docstring_style: null
+            show_source: true
+            show_root_heading: true
+            show_root_full_path: true
+            show_symbol_type_heading: true
+            show_symbol_type_toc: true
+            heading_level: 2
+            members_order: source
+            filters: ["!^_", "!^logger$"]
+            show_submodules: false
+            merge_init_into_class: true
+            separate_signature: true
+            show_signature_annotations: true
+            signature_crossrefs: true
+            show_if_no_docstring: true
+            show_labels: false
+
+extra_css:
+  - stylesheets/extra.css
+
+extra_javascript:
+  - javascripts/mathjax.js
+  - https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js
+  - path: javascripts/mermaid.mjs
+    type: module

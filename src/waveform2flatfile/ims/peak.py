@@ -11,17 +11,16 @@ from waveform2flatfile.processing.prepare import horizontal_components
 
 
 def get_peak_values_for_pair(theta, acceleration_x, acceleration_y, time_step) -> list:
-    """Returns the peak values (PGA, PGV and PGD) for a resolved horizontal pair of
-    acceleration time series rotate to a particular angle.
+    """Peak values (PGA, PGV and PGD) of a horizontal pair rotated to one angle.
 
-    Args:
-        theta: Angle of rotation (in radians)
-        acceleration_x: Acceleration time series of the first horizontal component
-        acceleration_x: Acceleration time series of the second horizontal component
-        time_step: Time step (must be common to both components)
+    Parameters:
 
-    Returns:
-        List of [PGA, PGV, PGD]
+    - `theta`: angle of rotation (radians).
+    - `acceleration_x`: acceleration of the first horizontal component (cm/s²).
+    - `acceleration_y`: acceleration of the second horizontal component (cm/s²).
+    - `time_step`: time step (s), common to both components.
+
+    Returns `[PGA, PGV, PGD]` in cm/s², cm/s and cm.
     """
     arot = acceleration_x * np.cos(theta) + acceleration_y * np.sin(theta)
     vrot, drot = get_velocity_displacement(time_step, arot)
@@ -29,8 +28,18 @@ def get_peak_values_for_pair(theta, acceleration_x, acceleration_y, time_step) -
 
 
 def get_peak_values_rotdpp(stream: Stream, percentile: float):
-    """Returns the percentile of the peak values of the horizontal time series rotated through
-    all non-redundant angles, according to the RotDpp definition of Boore (2010)
+    """RotDpp peak acceleration, velocity and displacement (Boore, 2010).
+
+    The two horizontals are rotated through the non-redundant angles 0-179°
+    in 1° steps; at each angle the peak is taken, and the `percentile` of
+    those peaks is returned (50 for RotD50).
+
+    Parameters:
+
+    - `stream`: processed record (see `waveform2flatfile.processing.prepare`).
+    - `percentile`: percentile over the angles, 0-100.
+
+    Returns an array `[PGA, PGV, PGD]` in cm/s², cm/s and cm.
     """
     acceleration_ew, acceleration_ns, time_step = horizontal_components(stream)
     theta_set = np.radians(np.arange(0.0, 180.0, 1.0))
@@ -42,10 +51,15 @@ def get_peak_values_rotdpp(stream: Stream, percentile: float):
 
 
 class PeakRotD50:
+    """Columns `PGA` (cm/s²) and `PGV` (cm/s), RotD50 (or the configured
+    `sdrot_percentile`). Registered as "peak_rotd50"."""
+
     def columns(self, cfg: IntensityMeasureConfig) -> list[str]:
+        """`["PGA", "PGV"]`."""
         return ["PGA", "PGV"]
 
     def compute(self, stream: Stream, cfg: IntensityMeasureConfig) -> dict[str, float]:
+        """PGA and PGV of the processed record."""
         pga, pgv, _ = tuple(get_peak_values_rotdpp(stream, percentile=cfg.sdrot_percentile))
         return {"PGA": pga, "PGV": pgv}
 

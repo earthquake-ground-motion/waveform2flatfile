@@ -1,4 +1,4 @@
-"""Intensity measure protocol and registry."""
+"""Intensity measure protocol and registry, and helpers shared by the measures."""
 
 from __future__ import annotations
 
@@ -19,15 +19,16 @@ def get_velocity_displacement(
     acceleration: np.ndarray,
     units: str = "cm/s/s",
 ) -> tuple[np.ndarray, np.ndarray]:
-    """
-    Returns the velocity and displacment time series using simple integration
-    :param float time_step:
-        Time-series time-step (s)
-    :param numpy.ndarray acceleration:
-        Acceleration time-history
-    :returns:
-        velocity - Velocity Time series (cm/s)
-        displacement - Displacement Time series (cm)
+    """Velocity and displacement by trapezoidal integration of acceleration.
+
+    Parameters:
+
+    - `time_step`: time step (s).
+    - `acceleration`: acceleration time series.
+    - `units`: units of `acceleration`: "cm/s/s" (or "cm/s^2", "cm/s**2"),
+      "m/s/s" (or "m/s^2", "m/s**2") or "g".
+
+    Returns `(velocity, displacement)` in cm/s and cm, starting at zero.
     """
     if units in ("cm/s/s", "cm/s**2", "cm/s^2"):
         cvt = 1.0
@@ -70,7 +71,28 @@ class IntensityMeasure(Protocol):
     """Computes one group of flatfile columns from a processed record.
 
     `stream` holds the processed horizontal (and vertical) components in
-    acceleration, already rotated to E, N, Z.
+    acceleration, already rotated to E, N, Z; it passes
+    `waveform2flatfile.processing.prepare.validate_im_stream`.
+
+    A new measure is a class with these two methods, registered under a name
+    in `INTENSITY_MEASURES` and added to
+    `waveform2flatfile.flatfile.row.IM_NAMES`:
+
+    ```python
+    from waveform2flatfile.ims.base import INTENSITY_MEASURES
+
+
+    class AriasIntensity:
+        def columns(self, cfg):
+            return ["IA"]
+
+        def compute(self, stream, cfg):
+            ...
+            return {"IA": value}
+
+
+    INTENSITY_MEASURES.register("arias")(AriasIntensity())
+    ```
     """
 
     def columns(self, cfg: IntensityMeasureConfig) -> list[str]:
@@ -83,3 +105,4 @@ class IntensityMeasure(Protocol):
 
 
 INTENSITY_MEASURES: Registry[IntensityMeasure] = Registry("intensity measure")
+"""Registered intensity measures by name: "peak_rotd50", "fourier", "sd_rotd50"."""

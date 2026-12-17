@@ -12,6 +12,7 @@ from obspy import Stream
 from obspy.core.inventory import Inventory
 
 HORIZONTALS = ("N", "E")
+"""Orientation codes of the two horizontal components."""
 
 
 class RecordRejected(Exception):
@@ -44,6 +45,7 @@ def check_components(stream: Stream, inventory: Inventory | None) -> Stream:
 
 
 def check_one_trace_per_component(stream: Stream) -> None:
+    """Raise `RecordRejected` if a component code appears on more than one trace."""
     codes = [tr.stats.channel[-1] for tr in stream]
     dupes = sorted({c for c in codes if codes.count(c) > 1})
     if dupes:

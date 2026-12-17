@@ -1,5 +1,22 @@
 """Run orchestration: sources -> database -> processing -> flatfile.
 
+`run` is what `wv2ff run` calls: `download` fills the stream2segment
+database from every source, then `process` runs
+`waveform2flatfile.flatfile.row.make_row` on every record of the database
+(through stream2segment's `map_segments`, optionally in parallel) and writes
+the flatfile.
+
+```mermaid
+flowchart LR
+    T[config.toml] --> S1[fdsn / fdsn_site sources]
+    S1 -->|download| DB[(stream2segment database)]
+    DB -->|make_row per record| P[processing chain + IMs]
+    T --> S2[local_mseed sources]
+    S2 -->|rows| F[flatfile.csv]
+    P --> F
+    P -.->|optional| M[processed miniSEED]
+```
+
 Sources with `uses_database = False` (`local_mseed`, already processed
 records) skip the database and the processing chain: their `rows()` go
 straight to the flatfile.
@@ -42,6 +59,7 @@ def check_sources(config: Config) -> None:
 
 
 def build_sources(config: Config) -> list[Any]:
+    """Instantiate every configured source, in order."""
     return [SOURCES.get(src.type)(src, config) for src in config.sources]
 
 
@@ -115,9 +133,14 @@ def row_config(config: Config, sources: list[Any]) -> dict[str, Any]:
 
 @dataclass
 class RunSummary:
+    """What a run wrote."""
+
     rows_written: int
+    """Records processed in this run (one row each)."""
     flatfile_rows: int
+    """Rows in the flatfile after merging with its previous content."""
     flatfile: Path
+    """The flatfile."""
 
 
 def download(config: Config) -> None:
@@ -130,7 +153,13 @@ def download(config: Config) -> None:
 
 
 def process(config: Config, verbose: bool = True) -> RunSummary:
-    """Build the flatfile from the database."""
+    """Build the flatfile from the database and the file-based sources.
+
+    Every record in the database is processed again (the processed records
+    are not stored there). Records that cannot be used are skipped, with the
+    reason in `<workdir>/process.log`. With `verbose`, stream2segment shows a
+    progress bar.
+    """
     from stream2segment.process import map_segments
 
     from waveform2flatfile.flatfile.row import make_row
@@ -162,7 +191,11 @@ def process(config: Config, verbose: bool = True) -> RunSummary:
 
 
 def run(config: Config, download_data: bool = True, verbose: bool = True) -> RunSummary:
-    """Populate the database from every source, then build the flatfile."""
+    """Populate the database from every source, then build the flatfile.
+
+    With `download_data=False` only the flatfile is rebuilt from the records
+    already in the database (`wv2ff run --no-download`).
+    """
     if download_data:
         download(config)
     return process(config, verbose=verbose)

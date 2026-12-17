@@ -37,7 +37,17 @@ def load_config(path: str | Path) -> Config:
 def parse_config(
     raw: dict[str, Any], base_dir: Path | None = None, source_file: Path | None = None
 ) -> Config:
-    """Build a `Config` from an already-parsed TOML dict."""
+    """Build a `Config` from an already-parsed TOML dict.
+
+    Parameters:
+
+    - `raw`: the TOML content, e.g. from `tomllib.load`.
+    - `base_dir`: folder against which relative paths are resolved
+      (default: the current directory).
+    - `source_file`: the file `raw` came from, kept in `Config.source_file`.
+
+    Raises `ConfigError` for missing or invalid values.
+    """
     base_dir = Path(base_dir or Path.cwd())
 
     run_raw = _table(raw, "run")

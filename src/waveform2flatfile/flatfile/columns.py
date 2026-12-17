@@ -1,7 +1,9 @@
 """Flatfile column specification.
 
 Column order follows the project specification: identifiers, event metadata,
-station metadata, site, distances, scalar IMs, then spectral columns.
+station metadata, site, distances, scalar IMs, then spectral columns, the
+processing columns and the processed waveform path. See
+`waveform2flatfile.flatfile` for what each column holds.
 """
 
 from __future__ import annotations
@@ -33,6 +35,7 @@ METADATA_COLUMNS: tuple[str, ...] = (
     "repi",
     "rhypo",
 )
+"""Event, station, site and distance columns, in order."""
 
 QUALITY_COLUMNS: tuple[str, ...] = (
     "n_components",
@@ -47,6 +50,7 @@ QUALITY_COLUMNS: tuple[str, ...] = (
     "usable_fmax",
     "snr_window",
 )
+"""Processing columns (corner frequencies, usable band, flags), in order."""
 
 
 WAVEFORM_PATH_COLUMN = "processed_waveform"
@@ -80,7 +84,10 @@ def build_columns(
     include_waveform_path: bool = False,
 ) -> list[str]:
     """Full ordered column list: metadata, IM columns, quality columns, then
-    the processed waveform path."""
+    the processed waveform path.
+
+    Raises `ValueError` if two columns have the same name.
+    """
     cols = list(METADATA_COLUMNS) + list(im_columns)
     if include_quality_columns:
         cols += list(QUALITY_COLUMNS)

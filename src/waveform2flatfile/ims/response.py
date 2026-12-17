@@ -1,4 +1,19 @@
-"""Displacement response spectrum Sd(T) in cm, RotD50."""
+r"""Displacement response spectrum Sd(T) in cm, RotD50.
+
+For each period $T$ the displacement $u_\theta(t; T)$ of a damped
+single-degree-of-freedom oscillator (Nigam & Jennings) is computed for the
+two horizontals and combined at each angle $\theta$:
+
+$$
+\mathrm{Sd}_{\mathrm{RotD}pp}(T) = \operatorname{percentile}_{pp}
+\left\lbrace \max_t \left| u_{EW}(t; T)\cos\theta + u_{NS}(t; T)\sin\theta \right|
+: \theta = 0°, 1°, \ldots, 179° \right\rbrace
+$$
+
+with $pp$ = `[intensity_measures] sdrot_percentile` (50) and the damping
+`[intensity_measures] damping` (5 %). Pseudo-spectral acceleration follows as
+$\mathrm{PSA} = (2\pi/T)^2\,\mathrm{Sd}$.
+"""
 
 from __future__ import annotations
 
@@ -14,18 +29,17 @@ from waveform2flatfile.processing.prepare import horizontal_components
 
 @numba.njit
 def get_sdof_time_series_fast(acceleration, periods, damping, d_t):
-    """Implements Nigam and Jennings algoritm to predict the timeseries response of a
-    single degree of freedom (SDOF) oscillator in a numbafied manner
+    """Response of SDOF oscillators to `acceleration` (Nigam & Jennings, numba).
 
-    Args:
-        acceleration: Acceleration timeseries
-        periods: Spectral target periods of SDOF oscillator
-        damping: Damping of SDOF oscillator (fraction)
-        d_t: Timestep (s)
+    Parameters:
 
-    Returns:
-        x: [Acceleration, Velocity, Displacement] timeseries
-        omega: (2 * pi) / T
+    - `acceleration`: acceleration time series.
+    - `periods`: oscillator periods (s), a numpy array.
+    - `damping`: damping ratio, 0-1.
+    - `d_t`: time step (s).
+
+    Returns `(x, omega)`: `x` of shape (n_samples, n_periods, 3) holds the
+    acceleration, velocity and displacement responses; `omega` = 2π / T.
     """
     # Instantiate the SDOF response array as a 3D array [len(accel), len(periods), 3]
     # where the three dimensions are acceleration, velocity and displacement respectively
@@ -73,17 +87,24 @@ def get_sdof_time_series_fast(acceleration, periods, damping, d_t):
 def get_displacement_response_spectrum(
     acceleration: np.ndarray,
     time_step: float,
-    periods: np.ndarray = DEFAULT_SD_PERIODS,
+    periods: np.ndarray | None = None,
     damping: float = 0.05,
 ):
-    """Returns the simple displacement response spectrum given an acceleration time series
+    """Displacement response spectrum of one acceleration time series.
 
-    Args:
-        acceleration: Acceleration time series
-        time_step: Time-step of time series (in second)
-        periods: List of periods for the response spectrum
-        damping: Response spectrum fractional damping
+    Parameters:
+
+    - `acceleration`: acceleration time series.
+    - `time_step`: time step (s).
+    - `periods`: oscillator periods (s); None for
+      `waveform2flatfile.config.schema.DEFAULT_SD_PERIODS`.
+    - `damping`: damping ratio.
+
+    Returns the peak displacement per period, in the units of
+    `acceleration` × s².
     """
+    if periods is None:
+        periods = np.asarray(DEFAULT_SD_PERIODS)
     x, omega = get_sdof_time_series_fast(
         acceleration=acceleration, periods=periods, damping=damping, d_t=time_step
     )
@@ -96,7 +117,7 @@ def _get_basic_response_spectrum_for_angle(
     acceleration_x: np.ndarray,
     acceleration_y: np.ndarray,
     time_step: float,
-    periods: np.ndarray = DEFAULT_SD_PERIODS,
+    periods: np.ndarray | None = None,
     damping: float = 0.05,
 ):
     """
@@ -117,24 +138,26 @@ def _get_basic_response_spectrum_for_angle(
 
 def get_rotdpp_Sd(
     stream: Stream,
-    periods: np.ndarray = DEFAULT_SD_PERIODS,
+    periods: np.ndarray | None = None,
     damping: float = 0.05,
     percentile: float = 50.0,
 ) -> np.ndarray:
-    """Returns the rotational displacement response spectrum for a given percentile (RotDpp)
-    over all non-redundant angles according to the definition of Boore (2010)
+    """RotDpp displacement response spectrum over the non-redundant angles (Boore, 2010).
 
-    Args:
-        stream: Obspy Stream object. Must be in terms of acceleration in cm/s/s and trimmed
-                to equal length
-        periods: List of periods for the response spectrum
-        damping: Fractional damping (default = 0.05)
-        percentile: The required percentile of damping (default = 50.0)
+    Parameters:
 
-    Returns:
-        RotDpp displacement spectrum (cm)
+    - `stream`: processed record: acceleration in cm/s², components of equal
+      length (see `waveform2flatfile.processing.prepare`).
+    - `periods`: oscillator periods (s); None for
+      `waveform2flatfile.config.schema.DEFAULT_SD_PERIODS`.
+    - `damping`: damping ratio (default 0.05).
+    - `percentile`: percentile over the rotation angles (default 50, RotD50).
+
+    Returns the RotDpp displacement spectrum (cm), one value per period.
     """
     acceleration_ew, acceleration_ns, time_step = horizontal_components(stream)
+    if periods is None:
+        periods = DEFAULT_SD_PERIODS
     periods = np.asarray(periods, dtype=float)
     x_ew, _ = get_sdof_time_series_fast(acceleration_ew, periods, damping, time_step)
     x_ns, _ = get_sdof_time_series_fast(acceleration_ns, periods, damping, time_step)
@@ -145,10 +168,15 @@ def get_rotdpp_Sd(
 
 
 class DisplacementSpectrumRotD50:
+    """Columns `Sd(<T>)` (cm), RotD50, at `[intensity_measures] sd_periods`.
+    Registered as "sd_rotd50"."""
+
     def columns(self, cfg: IntensityMeasureConfig) -> list[str]:
+        """One `Sd(<T>)` column per period."""
         return spectral_columns("Sd", cfg.sd_periods.values)
 
     def compute(self, stream: Stream, cfg: IntensityMeasureConfig) -> dict[str, float]:
+        """Sd of the processed record."""
         sdrotdpp = get_rotdpp_Sd(
             stream,
             np.asarray(cfg.sd_periods.values),
