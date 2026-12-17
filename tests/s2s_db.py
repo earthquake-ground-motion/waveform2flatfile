@@ -14,16 +14,33 @@ from stream2segment.io.db import create_engine, models
 EVENT_TIME = datetime(2020, 1, 1, 12, 0, 0)
 
 
+NOISE_S, SIGNAL_S = 60.0, 120.0  # record before / after the P arrival
+SAMPLING_RATE = 100.0
+
+
+def synthetic_record(
+    seed: int, noise_s: float = NOISE_S, signal_s: float = SIGNAL_S
+) -> np.ndarray:
+    """Low background noise, then a broadband burst starting at P (sample noise_s * rate)."""
+    rng = np.random.default_rng(seed)
+    n_noise = int(noise_s * SAMPLING_RATE)
+    n = n_noise + int(signal_s * SAMPLING_RATE)
+    data = 10.0 * rng.normal(size=n)
+    t = np.arange(n - n_noise) / SAMPLING_RATE
+    data[n_noise:] += 1e4 * rng.normal(size=n - n_noise) * (t / 3.0) * np.exp(1.0 - t / 3.0)
+    return data
+
+
 def _mseed(net: str, sta: str, loc: str, cha: str, start: UTCDateTime) -> bytes:
-    rng = np.random.default_rng(abs(hash((sta, cha))) % 2**32)
+    seed = sum(map(ord, sta + cha))
     tr = Trace(
-        data=rng.normal(size=6000).astype(np.int32),
+        data=synthetic_record(seed).astype(np.int32),
         header=dict(
             network=net,
             station=sta,
             location=loc,
             channel=cha,
-            sampling_rate=100.0,
+            sampling_rate=SAMPLING_RATE,
             starttime=start,
         ),
     )
@@ -104,8 +121,8 @@ def build_db(path: Path) -> str:
                             channel_id=cha_id,
                             station_id=st_id,
                             event_distance_km=10,
-                            noise_window_s=10,
-                            signal_window_s=50,
+                            noise_window_s=NOISE_S,
+                            signal_window_s=SIGNAL_S,
                             gap_score_percent=0,
                         )
                     ],
@@ -115,7 +132,9 @@ def build_db(path: Path) -> str:
                     [
                         dict(
                             id=seg_id,
-                            data=_mseed(net, sta, "00", inst + comp, UTCDateTime(EVENT_TIME) - 10),
+                            data=_mseed(
+                                net, sta, "00", inst + comp, UTCDateTime(EVENT_TIME) - NOISE_S
+                            ),
                         )
                     ],
                 )

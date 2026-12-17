@@ -59,13 +59,7 @@ def parse_config(
     if len(set(names)) != len(names):
         raise ConfigError(f"source names must be unique, got {names}")
 
-    proc_raw = _table(raw, "processing", required=False)
-    if "instruments" in proc_raw:
-        proc_raw["instruments"] = tuple(proc_raw["instruments"])
-    try:
-        processing = ProcessingConfig(**proc_raw)
-    except TypeError as exc:
-        raise ConfigError(f"[processing]: {exc}") from None
+    processing = ProcessingConfig.from_dict(_table(raw, "processing", required=False))
 
     im_raw = _table(raw, "intensity_measures", required=False)
     unknown = set(im_raw) - {"fas_frequencies", "sd_periods", *IM_SCALARS}
@@ -86,6 +80,11 @@ def parse_config(
         format=ff_raw.get("format", "csv"),
         include_quality_columns=bool(ff_raw.get("include_quality_columns", True)),
         vs30_table=(_resolve(base_dir, ff_raw["vs30_table"]) if "vs30_table" in ff_raw else None),
+        processed_waveforms_dir=(
+            _resolve(base_dir, ff_raw["processed_waveforms_dir"])
+            if ff_raw.get("processed_waveforms_dir")
+            else None
+        ),
     )
 
     return Config(

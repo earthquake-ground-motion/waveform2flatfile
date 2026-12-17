@@ -37,8 +37,9 @@ data_url = ["eida", "iris"]
 min_sample_rate = 60
 stationxml = true
 quakeml = true
-# minutes relative to the P arrival
-time_window = [-1.0, 3.0]
+# minutes relative to the P arrival. The distance-based noise window needs up
+# to 2 min before P.
+time_window = [-2.0, 3.0]
 
 [sources.download.search_radius]
 minmag = 3
@@ -61,10 +62,55 @@ maxmag_radius = 3
 # accelerometers, broadband and short-period velocity sensors (differentiated
 # to acceleration)
 instruments = ["HN", "HL", "HG", "HH", "BH", "EH"]
+multi_process = false
+
+# Chain for each record: saturation check (raw counts) -> detrend, taper ->
+# instrument response removal to acceleration -> rotation to Z/N/E ->
+# noise/signal windows -> smoothed SNR spectra -> corner frequencies per
+# component -> zero-padded Butterworth bandpass. Records whose horizontals fail
+# the SNR test, or that are saturated, are skipped (reason in process.log).
+
+# Saturation: skip records peaking at or above saturation_fraction of the
+# digitiser full scale, 2^(saturation_bits - 1) counts
+saturation_bits = 24
+saturation_fraction = 0.8
+# Taper (fraction at each end) and water level (dB) for response removal
+taper_fraction = 0.05
+water_level = 100.0
+# Noise and signal windows for the SNR: "distance" (length from the
+# hypocentral distance, around P; see [processing.distance_window]) or
+# "energy" (10-90 % of the energy after P; see [processing.energy_window])
+snr_window = "distance"
+# Konno-Ohmachi bandwidth for smoothing the SNR spectra
+snr_bandwidth = 40.0
+# Minimum SNR: sets the corner frequencies and rejects noisy records
 snr_threshold = 3.0
+# Bounds of the corner frequencies (Hz). With magnitude_lowcut the low-cut
+# floor is 0.4 Hz (M <= 4.5), 0.2 (M <= 5.5), 0.1 (M <= 6.5), else 0.05 Hz,
+# and never below lowcut_min. The high cut is at most
+# min(highcut_max, highcut_nyquist_fraction * Nyquist).
+lowcut_min = 0.05
+magnitude_lowcut = true
+highcut_max = 30.0
+highcut_nyquist_fraction = 0.9
+# Butterworth filter order and zero-phase filtering
 filter_corners = 2
 acausal = true
-multi_process = false
+
+[processing.distance_window]
+# length = before + Rhypo / lg_vel + after (s), clipped to [min, max] s;
+# noise ends and signal starts `before` s ahead of P
+before = 5.0
+after = 15.0
+lg_vel = 3.0
+min_duration = 30.0
+max_duration = 115.0
+
+[processing.energy_window]
+# signal = energy_range of the cumulative horizontal energy after
+# P + arrival_shift (s); the noise window has the same length before it
+arrival_shift = -2.0
+energy_range = [0.1, 0.9]
 
 # ---------------------------------------------------------------------------
 # Intensity measures. Grids define the flatfile spectral columns.
@@ -103,3 +149,7 @@ include_quality_columns = true
 # vs30 (m/s) and vs30_measured (true/false), and optionally vs30_source,
 # station_latitude and station_longitude. Stations not in the list get NaN.
 # vs30_table = "./station_vs30.csv"
+# Save the processed records (filtered acceleration in cm/s^2, 64-bit float
+# miniSEED), one file <wfid>.mseed per flatfile row, in this directory.
+# Default: not saved.
+# processed_waveforms_dir = "./wv2ff_run/processed"

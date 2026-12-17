@@ -17,14 +17,16 @@ from typing import Any
 
 from stream2segment.process import SkipSegment
 
-from waveform2flatfile.config.schema import Grid, IntensityMeasureConfig
+from waveform2flatfile.config.schema import Grid, IntensityMeasureConfig, ProcessingConfig
+from waveform2flatfile.flatfile.waveforms import write_processed_waveforms
 from waveform2flatfile.ims import INTENSITY_MEASURES
 from waveform2flatfile.metadata.distances import (
     epicentral_distance_km,
     hypocentral_distance_km,
 )
 from waveform2flatfile.metadata.event import magnitude_agency
-from waveform2flatfile.processing.prepare import RecordRejected, prepare_im_stream
+from waveform2flatfile.processing.chain import ProcessedRecord, process_record
+from waveform2flatfile.processing.quality import RecordRejected
 
 IM_NAMES = ("peak_rotd50", "fourier", "sd_rotd50")
 
@@ -60,6 +62,10 @@ def _ims_config(config: dict[str, Any]) -> IntensityMeasureConfig:
     )
 
 
+def _processing_config(config: dict[str, Any]) -> ProcessingConfig:
+    return ProcessingConfig.from_dict(config["processing"])
+
+
 def make_row(stream: Any, inventory: Any, event: Any, config: dict[str, Any]) -> dict[str, Any]:
     meta = stream[0].stats.segment_metadata
     net, sta, loc = meta.network_code, meta.station_code, meta.location_code
@@ -71,11 +77,6 @@ def make_row(stream: Any, inventory: Any, event: Any, config: dict[str, Any]) ->
     if allowed is not None and (net, sta) not in allowed:
         raise SkipSegment(f"{net}.{sta} outside the site's station radius")
 
-    # Equal-length, N + E (+ Z) acceleration in cm/s^2; otherwise no row.
-    try:
-        im_stream = prepare_im_stream(stream, inventory)
-    except RecordRejected as exc:
-        raise SkipSegment(f"{net}.{sta}.{loc}.{instrument}: {exc}") from exc
     event_id = config["event_ids"].get(meta.event_id) or str(meta.event_id)
 
     # Vs30 table entry (a plain dict, see `pipeline.row_config`). Its
@@ -87,6 +88,20 @@ def make_row(stream: Any, inventory: Any, event: Any, config: dict[str, Any]) ->
     repi = epicentral_distance_km(
         meta.event_latitude, meta.event_longitude, station_lat, station_lon
     )
+    rhypo = hypocentral_distance_km(repi, meta.event_depth_km)
+
+    # Processed, equal-length N + E (+ Z) acceleration in cm/s^2; otherwise no row.
+    try:
+        record = process_record(
+            stream,
+            inventory,
+            meta.arrival_time,
+            rhypo,
+            meta.event_magnitude,
+            _processing_config(config),
+        )
+    except RecordRejected as exc:
+        raise SkipSegment(f"{make_site_id(net, sta, loc, instrument)}: {exc}") from exc
     row: dict[str, Any] = {
         "wfid": make_wfid(event_id, net, sta, loc, instrument),
         "event_id": event_id,
@@ -110,24 +125,35 @@ def make_row(stream: Any, inventory: Any, event: Any, config: dict[str, Any]) ->
         "vs30_source": site["vs30_source"] if site else "",
         "vs30_measured": site["vs30_measured"] if site else None,
         "repi": repi,
-        "rhypo": hypocentral_distance_km(repi, meta.event_depth_km),
+        "rhypo": rhypo,
     }
 
-    # Phase 3 adds the full processing chain (SNR, filtering) to
-    # `prepare_im_stream`.
+    if config.get("processed_waveforms_dir"):
+        write_processed_waveforms(record.stream, config["processed_waveforms_dir"], row["wfid"])
+
     ims_cfg = _ims_config(config)
     for name in IM_NAMES:
-        row.update(INTENSITY_MEASURES.get(name).compute(im_stream, ims_cfg))
+        row.update(INTENSITY_MEASURES.get(name).compute(record.stream, ims_cfg))
 
     if config.get("include_quality_columns", True):
-        row.update(
-            n_components=len(im_stream),
-            clipped=math.nan,
-            lowcut_EW=math.nan,
-            highcut_EW=math.nan,
-            lowcut_NS=math.nan,
-            highcut_NS=math.nan,
-            usable_fmin=math.nan,
-            usable_fmax=math.nan,
-        )
+        row.update(quality_columns(record))
     return row
+
+
+def quality_columns(record: ProcessedRecord) -> dict[str, Any]:
+    """Corner frequencies and flags of a processed record (`QUALITY_COLUMNS`)."""
+    nan = (math.nan, math.nan)
+    fmin, fmax = record.usable_band
+    return {
+        "n_components": len(record.stream),
+        "lowcut_EW": record.corners["E"][0],
+        "highcut_EW": record.corners["E"][1],
+        "lowcut_NS": record.corners["N"][0],
+        "highcut_NS": record.corners["N"][1],
+        "lowcut_Z": record.corners.get("Z", nan)[0],
+        "highcut_Z": record.corners.get("Z", nan)[1],
+        "vertical_snr_ok": record.vertical_snr_ok,
+        "usable_fmin": fmin,
+        "usable_fmax": fmax,
+        "snr_window": record.window_method,
+    }

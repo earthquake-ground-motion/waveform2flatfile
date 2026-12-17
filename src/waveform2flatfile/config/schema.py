@@ -68,12 +68,128 @@ class SourceConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class DistanceWindowConfig:
+    """Distance-based noise and signal windows (Altindal).
+
+    Window length = `before` + Rhypo / `lg_vel` + `after` (s), rounded up and
+    clipped to [`min_duration`, `max_duration`]. The noise window ends and the
+    signal window starts `before` s ahead of the P arrival; both have that length.
+    """
+
+    before: float = 5.0
+    after: float = 15.0
+    lg_vel: float = 3.0
+    min_duration: float = 30.0
+    max_duration: float = 115.0
+
+    def __post_init__(self) -> None:
+        if self.lg_vel <= 0:
+            raise ConfigError("processing.distance_window.lg_vel must be positive")
+        if not 0 < self.min_duration <= self.max_duration:
+            raise ConfigError("processing.distance_window: need 0 < min_duration <= max_duration")
+
+
+@dataclass(frozen=True, slots=True)
+class EnergyWindowConfig:
+    """Energy-based noise and signal windows (Bindi).
+
+    The signal window spans `energy_range` of the cumulative squared
+    acceleration (both horizontals summed) after P + `arrival_shift`; the noise
+    window has the same length and ends at P + `arrival_shift`.
+    """
+
+    arrival_shift: float = -2.0
+    energy_range: tuple[float, float] = (0.1, 0.9)
+
+    def __post_init__(self) -> None:
+        lo, hi = self.energy_range
+        if not 0 <= lo < hi <= 1:
+            raise ConfigError(
+                "processing.energy_window.energy_range must be [a, b], 0 <= a < b <= 1"
+            )
+
+
+SNR_WINDOW_METHODS = ("distance", "energy")
+
+
+@dataclass(frozen=True, slots=True)
 class ProcessingConfig:
     instruments: tuple[str, ...] = ("HN", "HL", "HG", "HH", "BH", "EH")
     snr_threshold: float = 3.0
+    """Minimum signal-to-noise ratio of the smoothed Fourier spectra."""
     filter_corners: int = 2
+    """Butterworth filter order."""
     acausal: bool = True
+    """Zero-phase (acausal) filtering."""
     multi_process: bool | int = False
+    snr_window: str = "distance"
+    """Noise and signal windows: "distance" (Altindal) or "energy" (Bindi)."""
+    snr_bandwidth: float = 40.0
+    """Konno-Ohmachi bandwidth for the SNR spectra."""
+    taper_fraction: float = 0.05
+    """Hann taper at each end before response removal, as a fraction of the record."""
+    water_level: float = 100.0
+    """Water level (dB) of the response deconvolution."""
+    saturation_bits: int = 24
+    """Digitiser bit depth: full scale is 2^(bits-1) counts."""
+    saturation_fraction: float = 0.8
+    """Records peaking at or above this fraction of full scale are skipped."""
+    lowcut_min: float = 0.05
+    """Lowest allowed low-cut corner frequency (Hz)."""
+    magnitude_lowcut: bool = True
+    """Raise the low-cut floor with magnitude (0.4, 0.2, 0.1, 0.05 Hz; Bindi)."""
+    highcut_max: float = 30.0
+    """Highest allowed high-cut corner frequency (Hz)."""
+    highcut_nyquist_fraction: float = 0.9
+    """Highest allowed high-cut corner frequency as a fraction of Nyquist."""
+    distance_window: DistanceWindowConfig = field(default_factory=DistanceWindowConfig)
+    energy_window: EnergyWindowConfig = field(default_factory=EnergyWindowConfig)
+
+    def __post_init__(self) -> None:
+        if self.snr_window not in SNR_WINDOW_METHODS:
+            raise ConfigError(
+                f"processing.snr_window must be one of {SNR_WINDOW_METHODS}, "
+                f"got {self.snr_window!r}"
+            )
+        for name in ("taper_fraction", "saturation_fraction", "highcut_nyquist_fraction"):
+            value = getattr(self, name)
+            if not 0 < value <= 1:
+                raise ConfigError(f"processing.{name} must be in (0, 1], got {value}")
+        if self.taper_fraction > 0.5:
+            raise ConfigError("processing.taper_fraction must be at most 0.5")
+        for name in ("snr_threshold", "snr_bandwidth", "lowcut_min", "highcut_max"):
+            if getattr(self, name) <= 0:
+                raise ConfigError(f"processing.{name} must be positive")
+        if self.filter_corners < 1:
+            raise ConfigError("processing.filter_corners must be at least 1")
+        if not 2 <= self.saturation_bits <= 32:
+            raise ConfigError("processing.saturation_bits must be between 2 and 32")
+        if self.lowcut_min >= self.highcut_max:
+            raise ConfigError("processing.lowcut_min must be below highcut_max")
+
+    @classmethod
+    def from_dict(cls, values: dict[str, Any]) -> ProcessingConfig:
+        """Build from a TOML table or `dataclasses.asdict` output."""
+        values = dict(values)
+        if "instruments" in values:
+            values["instruments"] = tuple(values["instruments"])
+        sub = {"distance_window": DistanceWindowConfig, "energy_window": EnergyWindowConfig}
+        for key, sub_cls in sub.items():
+            if key in values:
+                table = values[key]
+                if not isinstance(table, dict):
+                    raise ConfigError(f"[processing.{key}] must be a table")
+                table = dict(table)
+                if "energy_range" in table:
+                    table["energy_range"] = tuple(float(v) for v in table["energy_range"])
+                try:
+                    values[key] = sub_cls(**table)
+                except TypeError as exc:
+                    raise ConfigError(f"[processing.{key}]: {exc}") from None
+        try:
+            return cls(**values)
+        except TypeError as exc:
+            raise ConfigError(f"[processing]: {exc}") from None
 
 
 # Default grids, used when `[intensity_measures]` does not set them.
@@ -526,6 +642,8 @@ class FlatfileConfig:
     include_quality_columns: bool = True
     vs30_table: Path | None = None
     """User Vs30 file; None downloads the ESM station list at each run."""
+    processed_waveforms_dir: Path | None = None
+    """Directory for the processed records, one miniSEED file per `wfid`; None: not saved."""
 
     def __post_init__(self) -> None:
         if self.format != "csv":

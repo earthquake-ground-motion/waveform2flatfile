@@ -73,6 +73,12 @@ def row_config(config: Config, sources: list[Any]) -> dict[str, Any]:
         "stations": allowed_stations(sources),
         "event_ids": load_event_ids(config.run.db),
         "include_quality_columns": config.flatfile.include_quality_columns,
+        "processed_waveforms_dir": (
+            str(config.flatfile.processed_waveforms_dir)
+            if config.flatfile.processed_waveforms_dir
+            else None
+        ),
+        "processing": asdict(config.processing),
         "vs30": {
             f"{net}.{sta}": asdict(info)
             for (net, sta), info in resolve_vs30_sites(
@@ -114,6 +120,8 @@ def process(config: Config, verbose: bool = True) -> RunSummary:
     from waveform2flatfile.flatfile.writer import write_flatfile
 
     config.run.workdir.mkdir(parents=True, exist_ok=True)
+    if config.flatfile.processed_waveforms_dir:
+        config.flatfile.processed_waveforms_dir.mkdir(parents=True, exist_ok=True)
     sources = build_sources(config)
     rows = list(
         map_segments(

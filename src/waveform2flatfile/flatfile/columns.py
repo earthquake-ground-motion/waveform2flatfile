@@ -36,13 +36,16 @@ METADATA_COLUMNS: tuple[str, ...] = (
 
 QUALITY_COLUMNS: tuple[str, ...] = (
     "n_components",
-    "clipped",
     "lowcut_EW",
     "highcut_EW",
     "lowcut_NS",
     "highcut_NS",
+    "lowcut_Z",
+    "highcut_Z",
+    "vertical_snr_ok",
     "usable_fmin",
     "usable_fmax",
+    "snr_window",
 )
 
 
