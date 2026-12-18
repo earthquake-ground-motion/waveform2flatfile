@@ -2,6 +2,11 @@
   <img src="docs/assets/logo.png" alt="waveform2flatfile" width="360"/>
 </p>
 
+<p align="center">
+  <a href="https://github.com/earthquake-ground-motion/waveform2flatfile/actions/workflows/tests.yml"><img src="https://github.com/earthquake-ground-motion/waveform2flatfile/actions/workflows/tests.yml/badge.svg" alt="tests"/></a>
+  <a href="https://github.com/earthquake-ground-motion/waveform2flatfile/actions/workflows/docs.yml"><img src="https://github.com/earthquake-ground-motion/waveform2flatfile/actions/workflows/docs.yml/badge.svg" alt="docs"/></a>
+</p>
+
 # waveform2flatfile
 <!-- --8<-- [start:docs] -->
 Python tools for downloading and processing seismic waveform data to prepare ground motion flatfiles.
@@ -132,9 +137,15 @@ src/waveform2flatfile/
 
 ```console
 uv run pytest                 # tests
-uv run ruff check src tests   # lint
-uv run ruff format src tests  # format
+uv run ruff check .           # lint
+uv run ruff format .          # format
 ```
+
+The workflow `.github/workflows/tests.yml` runs the same checks on every pull
+request and push to `main`: `ruff check` and `ruff format --check`, then the
+tests (with coverage) on Python 3.12, 3.13 and 3.14 on Linux and on Python
+3.12 on macOS. Dependencies are installed from `uv.lock` with `--locked`, so
+after changing `pyproject.toml` run `uv lock` and commit `uv.lock` too.
 
 The documentation is built with [MkDocs](https://www.mkdocs.org) (default
 theme, dark mode) and [mkdocstrings](https://mkdocstrings.github.io):
