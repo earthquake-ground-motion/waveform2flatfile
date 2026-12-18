@@ -87,6 +87,8 @@ addopts = "-ra"
 [tool.ruff]
 line-length = 99
 target-version = "py312"
+# Notebooks are scratchpads: not linted or formatted
+extend-exclude = ["*.ipynb"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B"]
